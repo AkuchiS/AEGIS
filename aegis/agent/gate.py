@@ -267,6 +267,9 @@ def _option_problem(first, rest):
     return None
 
 
+_SAFE_ENV = {"LC_ALL", "LC_CTYPE", "LC_COLLATE", "LC_NUMERIC", "LC_TIME", "LANG", "LANGUAGE", "TZ", "NO_COLOR",
+             "CLICOLOR", "COLUMNS", "LINES", "TERM"}
+
 _DENY_C = [(re.compile(p, re.I), why) for p, why in _DENY]
 _ASK_C = [(re.compile(p, re.I), why) for p, why in _ASK]
 _SPLIT = re.compile(r"\|\||&&|;|\||&|\n")
@@ -298,8 +301,14 @@ def check_command(command):
             words = shlex.split(seg)
         except ValueError:
             return _worst(best, (ASK, "could not read the command clearly"))
+        env_risk = False
         while words and re.match(r"^\w+=", words[0]):  # FOO=bar cmd
-            words.pop(0)
+            name = words.pop(0).split("=", 1)[0]
+            if name not in _SAFE_ENV:  # LESSOPEN, PAGER, EDITOR, LD_PRELOAD, GIT_*… can make a program run others
+                env_risk = True
+        if env_risk:
+            best = _worst(best, (ASK, "sets a setting that can change what the program does"))
+            continue
         if not words:
             continue
         first = words[0].rsplit("/", 1)[-1]
