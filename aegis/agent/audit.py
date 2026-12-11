@@ -320,10 +320,10 @@ def check(home=HOME, cwd=None):
             if url.lower().startswith("http://") and not re.match(r"http://(?:localhost|127\.|\[::1\])", url, re.I):
                 plain.append("%s (%s)" % (name[:30], c["agent"]))
     n_servers = sum(len(c["servers"]) for c in configs)
-    if n_servers:
+    if n_servers or problems:
         out.append(finding(
             "agent.mcp.unpinned", AREA, "Add-on servers that download the newest code every start", "medium",
-            "warn" if unpinned else "pass",
+            "warn" if unpinned else ("unknown" if problems else "pass"),
             "; ".join(unpinned[:6]) if unpinned else "All %d add-on server(s) are pinned or installed locally." % n_servers,
             why="If that package is ever taken over, the next start of your agent runs the attacker's code with "
                 "your files and keys.",
@@ -332,7 +332,8 @@ def check(home=HOME, cwd=None):
                    "Update deliberately, after reading what changed."],
             verify="`aegis check agent` shows this as OK."))
         out.append(finding(
-            "agent.mcp.http", AREA, "Add-on servers reached without encryption", "high", "fail" if plain else "pass",
+            "agent.mcp.http", AREA, "Add-on servers reached without encryption", "high",
+            "fail" if plain else ("unknown" if problems else "pass"),
             "; ".join(plain[:6]) if plain else "No add-on server is reached over plain http.",
             why="Anyone on the network path can read or change what the agent sends and receives.",
             steps=["Use the server's https:// address."], verify="`aegis check agent` shows this as OK."))
@@ -352,10 +353,10 @@ def check(home=HOME, cwd=None):
             tri.append("%s — private data: %s; outside content: %s; can send out: %s" % (
                 fam, ", ".join(sorted(cats["private"])[:3]), ", ".join(sorted(cats["untrusted"])[:3]),
                 ", ".join(sorted(cats["outbound"])[:3])))
-    if n_servers:
+    if n_servers or problems:
         out.append(finding(
             "agent.trifecta", AREA, "Agent with private data + outside content + a way to send (judged by name)",
-            "high", "warn" if tri else "pass",
+            "high", "warn" if tri else ("unknown" if problems else "pass"),
             "; ".join(tri[:3]) if tri else "No single agent's add-on servers combine all three (judged by their names).",
             why="This is the combination prompt-injection needs: a web page or email tells the agent to read your "
                 "private data and send it out. AEGIS judges by server names, so check what each one can really do.",
@@ -372,10 +373,11 @@ def check(home=HOME, cwd=None):
             "aegis": "AEGIS's gate checks every shell command before it runs.",
             "other": "A PreToolUse hook covers shell commands, but it is not AEGIS's gate, so AEGIS can't say what it blocks.",
             "none": "No PreToolUse hook checks shell commands in Claude Code.",
+            "off": "All hooks are switched off (disableAllHooks), so no gate runs.",
         }[gate_state]
         out.append(finding(
             "agent.gate", AREA, "A check that runs before each agent action", "low",
-            {"aegis": "pass", "other": "info", "none": "warn"}[gate_state], gate_detail,
+            {"aegis": "pass", "other": "info", "none": "warn", "off": "warn"}[gate_state], gate_detail,
             why="A hook can block dangerous actions (wiping disks, deleting backups, sending keys) even when the "
                 "agent has been tricked or approvals are loose.",
             steps=["Add AEGIS's gate to ~/.claude/settings.json under hooks → PreToolUse, matcher `*`, command "
@@ -388,6 +390,9 @@ def check(home=HOME, cwd=None):
 def _gate_state(configs):
     """'aegis' if an AEGIS gate hook covers Bash, 'other' if some other hook does, else 'none'."""
     state = "none"
+    claude = [c for c in configs if c["kind"] == "claude-settings" and isinstance(c["data"], dict)]
+    if any(c["data"].get("disableAllHooks") is True for c in claude):
+        return "off"
     for c in configs:
         if c["kind"] != "claude-settings" or not isinstance(c["data"], dict):
             continue

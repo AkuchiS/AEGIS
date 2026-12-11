@@ -251,5 +251,51 @@ class TestAgentReview(unittest.TestCase):
         self.assertIsNotNone(audit._unpinned({"command": "uvx", "args": ["srv>=0.4"]}))
 
 
+class TestAgentReview2(unittest.TestCase):
+    def test_more_gate_cases(self):
+        for c in ("cat /etc/shadow", "sudo cat /etc/sudoers", "yq -i '.debug = true' config.yaml",
+                  "git diff --output=important.txt", "less /root/.bash_history"):
+            with self.subTest(c=c):
+                self.assertNotEqual(gate.check_command(c)[0], "allow")
+
+    def test_whole_private_key_hidden(self):
+        body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" * 4
+        pem = "-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n" % body
+        from aegis.core import secrets as s
+        clean, n = s.redact("x\n" + pem + "y")
+        self.assertNotIn(body[:30], clean)
+        self.assertTrue(clean.startswith("x\n") and clean.endswith("y"))
+
+    def test_hooks_switched_off(self):
+        st = {"disableAllHooks": True, "hooks": {"PreToolUse": [
+            {"matcher": "*", "hooks": [{"type": "command", "command": "/o/aegis.sh gate --hook"}]}]}}
+        with tempfile.TemporaryDirectory() as home:
+            os.makedirs(os.path.join(home, ".claude"))
+            with open(os.path.join(home, ".claude", "settings.json"), "w") as fh:
+                json.dump(st, fh)
+            f = {x["id"]: x for x in audit.check(home=home, cwd=home)["findings"]}
+        self.assertEqual(f["agent.gate"]["status"], "warn")
+
+    def test_unreadable_makes_server_checks_unknown(self):
+        if os.geteuid() == 0:
+            self.skipTest("root")
+        with tempfile.TemporaryDirectory() as home:
+            os.chmod(home, 0o700)
+            os.makedirs(os.path.join(home, ".claude"))
+            with open(os.path.join(home, ".claude", "settings.json"), "w") as fh:
+                json.dump({"mcpServers": {"x": {"command": "x-local"}}}, fh)
+            os.makedirs(os.path.join(home, ".cursor"))
+            bad = os.path.join(home, ".cursor", "mcp.json")
+            with open(bad, "w") as fh:
+                fh.write("{}")
+            os.chmod(bad, 0)
+            try:
+                f = {x["id"]: x for x in audit.check(home=home, cwd=home)["findings"]}
+            finally:
+                os.chmod(bad, 0o600)
+        for fid in ("agent.mcp.unpinned", "agent.mcp.http", "agent.trifecta"):
+            self.assertEqual(f[fid]["status"], "unknown", fid)
+
+
 if __name__ == "__main__":
     unittest.main()

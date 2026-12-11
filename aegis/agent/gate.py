@@ -104,10 +104,12 @@ _GIT_READ = {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "
 _SECRET_WORD = re.compile(r"(?:^|/|~)\.(?:env\b|npmrc|pypirc|netrc|git-credentials|pgpass|my\.cnf)|(?:^|/)\.(?:ssh|aws|gnupg|kube|docker|"
                           r"azure|config/gcloud|config/gh)(?:/|$)|id_(?:rsa|ed25519|ecdsa|dsa)\b|\.(?:pem|p12|pfx|key|keystore|kdbx)$|"
                           r"(?:^|/)credentials(?:\.json)?$|(?:^|/)secrets?\.(?:json|ya?ml|toml|env)$|Library/Keychains|"
-                          r"(?:^|/)\.claude\.json$|auth\.json$|(?:^|/)\.codex/", re.I)
+                          r"(?:^|/)\.claude\.json$|auth\.json$|(?:^|/)\.codex/|^/etc/(?:shadow|gshadow|master\.passwd|"
+                          r"sudoers|ssh/ssh_host_\w+_key$|ssl/private)|^/root/|^/var/root/|^/var/db/(?:dslocal|sudo)", re.I)
 _SECRET_VAR = re.compile(r"\$\{?[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASS(?:WORD)?|CRED|AUTH|PRIVATE|SESSION|COOKIE)[A-Za-z_]*\}?", re.I)
 # read-only programs that can still write a file with an option
-_WRITES_WITH = {"sort": ("-o", "--output"), "tree": ("-o",), "jq": (), "base64": ("-o", "--output"), "md5": ("-o",),
+_WRITES_WITH = {"sort": ("-o", "--output"), "tree": ("-o",), "jq": (), "yq": ("-i", "--inplace"),
+                "base64": ("-o", "--output"), "md5": ("-o",),
                 "uniq": (), "xxd": (), "diff": ("--output",), "shasum": (), "column": ()}
 _SED_WRITE = re.compile(r"(?:^|[;}\n])\s*[0-9,$/!]*\s*[wWe](?:\s|$)|/[gpiIM0-9]*[wWe](?:\s|;|$)")
 
@@ -163,6 +165,9 @@ def check_command(command):
             continue
         if first == "git":
             sub = next((w for w in words[1:] if not w.startswith("-")), "")
+            if any(w.startswith(("--output", "--output-directory")) or w == "-o" for w in words[1:]):
+                best = _worst(best, (ASK, "git writing to a file"))
+                continue
             if sub not in _GIT_READ or (sub in ("branch", "tag", "stash", "config", "remote", "worktree") and len(words) > 2
                                         and any(not w.startswith("-") for w in words[2:])):
                 best = _worst(best, (ASK, "changes the project (git %s)" % sub))

@@ -94,9 +94,13 @@ def find(text):
     return hits
 
 
+_PEM_BLOCK = re.compile(r"-----BEGIN[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",
+                        re.S)
+
+
 def _spans(text):
     """Character ranges of every key find() would report (shapes and named values)."""
-    spans = []
+    spans = [m.span() for m in _PEM_BLOCK.finditer(text)]  # the whole key, not just its first line
     for _kind, _name, rx in _COMPILED:
         for m in rx.finditer(text):
             if _PLACEHOLDER.match(m.group(0)) or len(set(m.group(0)[-20:])) <= 3:
@@ -123,12 +127,16 @@ def redact(text, mark="[key hidden by AEGIS]"):
     spans = sorted(_spans(text))
     if not spans:
         return text, 0
-    out, last, n = [], 0, 0
-    for s, e in spans:
-        if s < last:  # overlaps the previous one
-            continue
+    merged = []
+    for s, e in spans:  # join overlapping ranges so the widest one wins
+        if merged and s < merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    out, last = [], 0
+    for s, e in merged:
         out.append(text[last:s])
         out.append(mark)
-        last, n = e, n + 1
+        last = e
     out.append(text[last:])
-    return "".join(out), n
+    return "".join(out), len(merged)
