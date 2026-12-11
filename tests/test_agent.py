@@ -256,7 +256,8 @@ class TestAgentReview2(unittest.TestCase):
         for c in ("cat /etc/shadow", "sudo cat /etc/sudoers", "yq -i '.debug = true' config.yaml",
                   "git diff --output=important.txt", "less /root/.bash_history", "ip addr flush dev eth0",
                   "ifconfig en0 down", "sudo route delete default", "hostname evil", "date 0101000026",
-                  "cat /private/etc/master.passwd", "ip link set eth0 down"):
+                  "cat /private/etc/master.passwd", "ip link set eth0 down", "ifconfig en0 -arp",
+                  "fd -e sh -x sh", "fd . -X rm", "file -C -m magic", "cat README.md | less -o capture.log"):
             with self.subTest(c=c):
                 self.assertNotEqual(gate.check_command(c)[0], "allow")
 

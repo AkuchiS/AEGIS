@@ -112,7 +112,7 @@ _WRITES_WITH = {"sort": ("-o", "--output"), "tree": ("-o",), "jq": (), "yq": ("-
                 "base64": ("-o", "--output"), "md5": ("-o",),
                 "uniq": (), "xxd": (), "diff": ("--output",), "shasum": (), "column": ()}
 # Programs that only look when given no action words, but change settings when given some.
-_CHANGES_WITH_ARGS = {"ip", "ifconfig", "hostname", "date", "route", "arp", "ss", "netstat", "lsof", "ping", "top"}
+_CHANGES_WITH_ARGS = {"fd", "file", "less", "more", "ip", "ifconfig", "hostname", "date", "route", "arp", "ss", "netstat", "lsof", "ping", "top"}
 _NET_ACTIONS = {"add", "del", "delete", "flush", "set", "change", "replace", "append", "up", "down", "inet", "inet6",
                 "alias", "-alias", "mtu", "ether", "lladdr", "create", "destroy", "plumb", "unplumb", "dev", "-d", "-s",
                 "-k", "-K", "-F", "-n"}
@@ -122,8 +122,8 @@ def _changes_setting(first, rest):
     pos = [w for w in rest if not w.startswith("-")]
     if first == "ip":
         return any(w in _NET_ACTIONS for w in rest) and not (rest and rest[-1] in ("show", "list", "ls"))
-    if first == "ifconfig":
-        return len(pos) > 1 or any(w in _NET_ACTIONS for w in rest)
+    if first == "ifconfig":  # looking takes at most an interface name and a listing option
+        return len(pos) > 1 or any(w.startswith("-") and w not in ("-a", "-l", "-u", "-d", "-v", "-L", "-m") for w in rest)
     if first in ("route", "arp"):
         return any(w in ("add", "delete", "del", "flush", "change", "-d", "-s", "-n") and w not in ("-n",) for w in rest) \
             or (first == "route" and pos[:1] in (["add"], ["delete"], ["flush"], ["change"]))
@@ -131,6 +131,12 @@ def _changes_setting(first, rest):
         return bool(pos) or any(w in ("-F", "--file", "-b", "--boot") for w in rest)
     if first == "date":
         return "-s" in rest or any(w.startswith("--set") for w in rest) or any(not w.startswith("+") for w in pos)
+    if first == "fd":
+        return any(w in ("-x", "-X", "--exec", "--exec-batch") or w.startswith(("--exec=", "--exec-batch=")) for w in rest)
+    if first == "file":
+        return any(w == "-C" or w.startswith("--compile") for w in rest)
+    if first in ("less", "more"):
+        return any(w in ("-o", "-O") or w.startswith(("-o", "-O", "--log-file", "--LOG-FILE")) for w in rest)
     if first == "ss":
         return "-K" in rest or "--kill" in rest
     return False
