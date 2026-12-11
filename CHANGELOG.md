@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.1.0 — 2026-12-11 (not yet released)
+## 0.2.0 — 2026-12-11
+
+- **Agent** part (replaces AEGIS-Guard and AgentProof's autonomy gate):
+  - `aegis check agent`: read-only check of AI agent settings (Claude Code, Claude Desktop, Codex CLI,
+    Cursor, Windsurf, VS Code, Gemini CLI): keys in settings, skip-approval modes, broad allow rules,
+    unpinned and plain-http add-on servers, the "lethal trifecta", and whether a gate is in place.
+  - `aegis gate`: decides deny / ask / allow from what an action does. Ignores any risk score the agent
+    gives. Unknown actions are "ask". As a Claude Code hook it can only block or ask, never approve.
+  - `aegis guard`: injection screening carried over from AEGIS-Guard, now folding look-alike letters,
+    full-width forms and invisible characters; a random fence marker per call; key detection on output.
+
+## 0.1.0 — 2026-12-11
 
 First version of the AEGIS umbrella.
 

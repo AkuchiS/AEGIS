@@ -11,6 +11,8 @@ One download. One command. Nothing to install. Nothing leaves your machine.
 ./aegis.sh plan                  # step-by-step fix plan, most urgent first
 ./aegis.sh watch                 # check again later: what's new, what you fixed
 ./aegis.sh check web example.com # passive check of ONE website you own
+./aegis.sh check agent           # check the AI agent setups on this computer
+./aegis.sh gate "rm -rf ~/old"   # would AEGIS let an AI agent run this?
 ./aegis.sh about                 # what it reads, what it never does, how to remove it
 ```
 
@@ -44,6 +46,41 @@ AEGIS never changes your system. A guided "apply this fix for me, with undo" mod
 
 **A website you own (`aegis check web <site>`):** HTTPS certificate and expiry, http→https redirect, security headers (HSTS, CSP, clickjacking, nosniff, referrer), cookie flags, forms sending data unencrypted, mixed content, outside scripts without integrity checks, software versions shown, `security.txt`, and email-spoofing protection (SPF, DMARC).
 
+**AI agents on this computer (`aegis check agent`)** — reads the settings of Claude Code, Claude Desktop, Codex CLI, Cursor, Windsurf, VS Code and Gemini CLI:
+
+| Check | |
+|---|---|
+| Keys saved inside agent settings, and whether other users can read them | ✓ (where and what kind, never the key) |
+| "Skip all approvals" modes (e.g. `bypassPermissions`, `approval_policy = "never"` with full access) | ✓ |
+| Very broad always-allow rules (`Bash`, `Bash(curl:*)`, `mcp__*`…) | ✓ |
+| Add-on (MCP) servers that download the newest code at every start | ✓ |
+| Add-on servers reached over plain http | ✓ |
+| One agent with private data **+** outside content **+** a way to send (the "lethal trifecta") | ✓ judged by server names |
+| A gate that checks actions before they run | ✓ Claude Code |
+
+**Agent guard rails you can use today**
+
+| Command | What it does |
+|---|---|
+| `aegis gate "<command>"` | **deny** (wipes, deleting backups, turning security off, sending keys out), **ask** (sending, publishing, installing, deleting, admin, anything it doesn't recognise) or **allow** (plainly read-only). It judges what the command *does*, never the agent's own claim that it is safe |
+| `aegis gate --hook` | The same as a Claude Code `PreToolUse` hook. It can only block or ask — it never approves anything on its own |
+| `aegis guard <file>` | Screens text an agent is about to read (web page, email, file) for instructions aimed at it, including look-alike letters and invisible characters. Also flags API keys in text an agent is about to send |
+| `aegis guard --fence web <file>` | Wraps untrusted text between random markers, so the agent treats it as data |
+
+To add the gate to Claude Code, put this in `~/.claude/settings.json` (use your own path to `aegis.sh`):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "*", "hooks": [ { "type": "command", "command": "/path/to/AEGIS/aegis.sh gate --hook" } ] }
+    ]
+  }
+}
+```
+
+Detection is best-effort; limiting what an agent may *do* is the control that holds. AEGIS never edits your agent settings for you.
+
 ## Install and remove
 
 You need Python 3.9 or newer (already on macOS and most Linux).
@@ -60,7 +97,7 @@ cd AEGIS
 
 - **Runs as you.** It never asks for your password. A few Linux items (firewall rules, sudo rules) can only be read with `sudo`; without it they show as **??**, not OK.
 - **Reads, never writes.** The only exceptions: its own results in `~/.aegis`, and a plan file if you ask for one with `plan --out <file>`.
-- **Never sends your data anywhere.** The computer check makes no network connections.
+- **Never sends your data anywhere.** The computer, agent, gate and guard commands make no network connections.
 - **Website check.** It contacts only the site you name, plus your normal DNS server. It makes about four ordinary requests, one second apart, with the name `AEGIS-Web` so the site owner can see them.
 - **Keys and passwords.** It looks for key *shapes* in text files in your home folder and reports **where and what kind**, never the key itself. It skips app libraries, caches and media folders, and stops after about 25 seconds. `--deep` searches everything.
 - **Websites you own only.** It asks you to confirm you own the site or have written permission. It refuses lists of sites, wildcards and address ranges. It never logs in, submits forms, guesses hidden paths or sends attack payloads.
@@ -70,6 +107,8 @@ cd AEGIS
 - It finds common, important weak spots. It is not a full audit or a guarantee.
 - Key detection uses patterns. It can miss unusual keys and can flag fakes in test files. Check before you act.
 - It can't tell yet whether a website's CMS version has known flaws. It shows the version and tells you to update.
+- The agent check judges add-on servers by their names and settings. It can't see what a server's token is really allowed to do.
+- The gate reads shell commands as text. A determined attacker can hide a command from any text check; that is why anything it can't read clearly is "ask".
 - Windows is not supported yet (it says so rather than pretending).
 
 ## Part of the AEGIS family
@@ -80,7 +119,7 @@ AEGIS is one umbrella. More parts are planned inside it:
 |---|---|
 | **Host** (this computer) | ✓ here |
 | **Web** (passive) | ✓ here |
-| **Agent** (AI agents: injection guard, action gate, permission audit) | planned, from AEGIS-Guard and AgentProof |
+| **Agent** (AI agents: setup check, action gate, text guard) | ✓ here — replaces AEGIS-Guard and AgentProof's gate |
 | **Homelab** (Proxmox, containers, Docker) | planned, with ProxSweep for safe updates |
 | **Accounts** (2-step sign-in, recovery, connected apps checklist) | planned |
 | Guided fixes with consent, backup and undo | planned |
