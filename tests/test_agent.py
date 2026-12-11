@@ -352,7 +352,8 @@ class TestReadOnlyOptions(unittest.TestCase):
         "git tag v1", "git config user.name x", "git remote add o u", "git worktree add ../x", "git log -O o",
         "git grep -Osh . -- scripts/setup.sh", "git grep -O/bin/echo x -- README.md", "git log --out=x.txt",
         "git diff --ext", "cat </proc/self/environ", "cat </etc/shadow", "git show HEAD:.env", "git show HEAD:.npmrc",
-        "git show main:config/.env",
+        "git show main:config/.env", "printf hello | uniq - output.txt", "printf 6869 | xxd -r -p - out.bin",
+        "base64 --input=.env", "base64 -i.env", "git grep -nOsh . -- scripts/setup.sh",
     ]
     PLAIN = [
         "sort -n f", "sort -k2 -t, f", "tree -L 2", "fd -e py", "fd -H -t f x", "file -b x", "less -R README.md",

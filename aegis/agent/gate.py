@@ -302,7 +302,7 @@ def _git_problem(args):
         # git accepts any unambiguous start of a long option (--out = --output), so match both ways
         if name.startswith("--") and len(name) >= 4 and any(r.startswith(name) or name.startswith(r) for r in risky_long):
             return "git writing a file, opening an editor or running a helper"
-        if not name.startswith("--") and name.startswith(("-O", "-o", "-e")) and _git_short_risky(sub):
+        if not name.startswith("--") and name.startswith("-") and any(c in name[1:] for c in "Ooe") and _git_short_risky(sub):
             return "git writing a file, opening an editor or running a helper"
     if sub in _GIT_LOOK:
         return None
@@ -380,6 +380,10 @@ def check_command(command):
             yield w.lstrip("0123456789<>&")
             if ":" in w:
                 yield w.split(":", 1)[1]
+            if "=" in w:
+                yield w.split("=", 1)[1]  # --input=.env
+            if w.startswith("-") and not w.startswith("--") and len(w) > 2:
+                yield w[2:]  # -i.env
         if any(_SECRET_WORD.search(p) for w in rest for p in _paths(w)) or any(_SECRET_VAR.search(w) for w in words):
             best = _worst(best, (ASK, "reads saved passwords or keys"))
             continue
@@ -388,7 +392,7 @@ def check_command(command):
                 (first == "ps" and (any("E" in w for w in rest) or any("e" in w for w in rest if not w.startswith("-")))):
             best = _worst(best, (ASK, "shows saved settings, which can include keys"))
             continue
-        if first in ("uniq", "xxd") and len([w for w in rest if not w.startswith("-")]) >= 2:
+        if first in ("uniq", "xxd") and len([w for w in rest if not w.startswith("-") or w == "-"]) >= 2:
             best = _worst(best, (ASK, "writes to a file"))
             continue
         if first in _SAFE_OPTS or first in ("ip", "ifconfig"):
