@@ -151,7 +151,8 @@ _SAFE_OPTS = {
            "--query", "--ipv4", "--ipv6"}),
     "netstat": ("anrlvtuWecgisS46xAbdhmLB", "fIp", {"--numeric", "--listening", "--programs", "--tcp", "--udp",
                 "--route", "--interfaces", "--statistics", "--all", "--extend", "--wide"}),
-    "lsof": ("nPlUwVRbhKNtaT", "pcuigsdFrkoOEe", set()),
+    "lsof": ("nPlUwVRbhKNtaTO", "pcugd", set()),
+    "md5": ("pqrtn", "s", set()),
     "printf": ("", "", set()),
     "df": ("aHhiklmPTtgbc", "BxtX", {"--human-readable", "--si", "--inodes", "--local", "--portability",
            "--print-type", "--total", "--all", "--type", "--exclude-type", "--output", "--block-size"}),
@@ -162,6 +163,17 @@ _SAFE_OPTS = {
              "--expand-tabs", "--width", "--ignore-matching-lines"}),
 }
 _SAFE_OPTS["more"] = _SAFE_OPTS["less"]
+# Short options whose value can only be written straight after the letter (-i:8080), never as the next word.
+_OPTIONAL_VALUE = {"lsof": "isFr"}
+# Long options that take a value; without "=", the next word is that value.
+_LONG_VALUE = {"--assign", "--field-separator", "--key", "--charset", "--filelimit", "--sort", "--wrap", "--input",
+               "--extension", "--type", "--max-depth", "--min-depth", "--exclude", "--color", "--threads", "--size",
+               "--max-results", "--changed-within", "--changed-before", "--owner", "--separator", "--files-from",
+               "--magic-file", "--pattern", "--glob", "--context", "--after-context", "--before-context",
+               "--max-count", "--replace", "--iglob", "--type-not", "--max-columns", "--regexp", "--depth",
+               "--ignore", "--output-format", "--input-format", "--indent", "--date", "--reference", "--rfc-3339",
+               "--family", "--query", "--exclude-type", "--block-size", "--label", "--width",
+               "--ignore-matching-lines", "--expression"}
 _IP_OPTS = {"-br", "-brief", "-4", "-6", "-c", "-color", "-s", "-stats", "-d", "-details", "-j", "-json", "-p",
             "-pretty", "-o", "-oneline", "-h", "-human"}
 _IP_OBJECTS = {"a", "addr", "address", "l", "link", "r", "ro", "route", "n", "neigh", "neighbor", "neighbour",
@@ -199,15 +211,19 @@ def _option_problem(first, rest):
             name, eq, val = w.partition("=")
             if name not in longs:
                 return "%s with an option AEGIS doesn't know (%s)" % (first, name[:30])
-            if name == "--expression":
-                if eq:
-                    scripts.append(val)
-                elif i < len(rest):
-                    scripts.append(rest[i])
+            if not eq and name in _LONG_VALUE:
+                if name == "--glob" and first == "fd":
+                    continue  # fd's --glob is a switch
+                if i < len(rest):
+                    val = rest[i]
                     i += 1
+            if name == "--expression":
+                scripts.append(val)
             continue
         if w.startswith("-") and len(w) > 1 and not (first == "date" and w.startswith("+")):
             for j, ch in enumerate(w[1:], 1):
+                if ch in _OPTIONAL_VALUE.get(first, ""):
+                    break  # its value, if any, is the rest of this word
                 if ch in takes_value:
                     val = w[j + 1:]
                     if not val and i < len(rest):

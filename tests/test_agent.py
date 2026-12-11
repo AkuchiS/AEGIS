@@ -326,6 +326,9 @@ class TestReadOnlyOptions(unittest.TestCase):
         "ip netns attach blue 1234", "ip xfrm policy update dir out action block", "ss -D d.dump",
         "ss --diag=d.dump", "ss -Knt", "netstat -sz", "lsof -Dbcache.out", "printf -v r %s x", "df --sync",
         "diff -l a b", "diff --paginate a b",
+        # sixth review
+        "awk --assign x=1 '@include \"s.awk\"' i", "awk --field-separator , 'BEGIN{system(\"id\")}' i",
+        "lsof -nP -O -Dbcache.out", "lsof -nPODbcache.out", "lsof -i -Dbcache.out", "md5 -o out.txt",
     ]
     PLAIN = [
         "sort -n f", "sort -k2 -t, f", "tree -L 2", "fd -e py", "fd -H -t f x", "file -b x", "less -R README.md",
@@ -334,6 +337,7 @@ class TestReadOnlyOptions(unittest.TestCase):
         "man -k grep", "hostname", "hostname -s", "date", "date +%F", "date -u +%s", "ip addr", "ip -br a",
         "ip route show", "ip -j route", "ss -tlnp", "netstat -an", "lsof -i :8080", "lsof -nP -iTCP", "df -h",
         "diff -u a b", "printf '%s\\n' hi", "base64 -d f",
+        "awk --field-separator , '{print $1}' f", "lsof -i -nP", "lsof -iTCP:443", "md5 -s hello", "rg --type py x",
     ]
 
     def test_risky_options_ask(self):
