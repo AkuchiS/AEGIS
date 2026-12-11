@@ -125,7 +125,8 @@ _SAFE_OPTS = {
     "file": ("bihkLlNnprsv0", "mfFeP", {"--brief", "--mime", "--mime-type", "--mime-encoding", "--dereference",
              "--no-dereference", "--keep-going", "--special-files", "--extension", "--apple", "--print0",
              "--separator", "--files-from", "--magic-file", "--exclude"}),
-    "less": ("NnSRrXFiIMmqQsuUwEK~", "bhjkPptxyz", {"--LINE-NUMBERS", "--chop-long-lines", "--RAW-CONTROL-CHARS",
+    "less": ("NnSRrXFiIMmqQsuUwEK~", "bhjPptxyz",  # no -k: a key file can set LESSOPEN, which runs programs
+             {"--LINE-NUMBERS", "--chop-long-lines", "--RAW-CONTROL-CHARS",
              "--no-init", "--quit-if-one-screen", "--ignore-case", "--IGNORE-CASE", "--pattern",
              "--squeeze-blank-lines"}),
     "rg": ("iSsFwxvcClLnNoqUHhabPu0", "egtTABCmjMrfEd", {"--type", "--glob", "--hidden", "--no-ignore", "--files",
