@@ -329,6 +329,10 @@ class TestReadOnlyOptions(unittest.TestCase):
         # sixth review
         "awk --assign x=1 '@include \"s.awk\"' i", "awk --field-separator , 'BEGIN{system(\"id\")}' i",
         "lsof -nP -O -Dbcache.out", "lsof -nPODbcache.out", "lsof -i -Dbcache.out", "md5 -o out.txt",
+        # seventh review
+        "ag -A --pager=./p.sh x .", "ag -B --pager=./p.sh x .", "ag -C --pager=./p.sh x .",
+        "file --extension -C -m magic", "lsof -g -Dbcache.out", "lsof -rDbcache.out",
+        "diff --context -l a b", "diff --color -l a b",
     ]
     PLAIN = [
         "sort -n f", "sort -k2 -t, f", "tree -L 2", "fd -e py", "fd -H -t f x", "file -b x", "less -R README.md",
@@ -338,6 +342,7 @@ class TestReadOnlyOptions(unittest.TestCase):
         "ip route show", "ip -j route", "ss -tlnp", "netstat -an", "lsof -i :8080", "lsof -nP -iTCP", "df -h",
         "diff -u a b", "printf '%s\\n' hi", "base64 -d f",
         "awk --field-separator , '{print $1}' f", "lsof -i -nP", "lsof -iTCP:443", "md5 -s hello", "rg --type py x",
+        "lsof -r5 -nP", "ag -A 3 x .", "file --extension x", "fd --extension py", "diff --context=3 a b",
     ]
 
     def test_risky_options_ask(self):

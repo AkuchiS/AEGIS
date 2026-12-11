@@ -164,7 +164,9 @@ _SAFE_OPTS = {
 }
 _SAFE_OPTS["more"] = _SAFE_OPTS["less"]
 # Short options whose value can only be written straight after the letter (-i:8080), never as the next word.
-_OPTIONAL_VALUE = {"lsof": "isFr"}
+_OPTIONAL_VALUE = {"lsof": "isF"}
+# Short options whose optional value is only digits: parsing carries on after them (lsof -r5n, -gD...).
+_DIGIT_VALUE = {"lsof": "rg"}
 # Long options that take a value; without "=", the next word is that value.
 _LONG_VALUE = {"--assign", "--field-separator", "--key", "--charset", "--filelimit", "--sort", "--wrap", "--input",
                "--extension", "--type", "--max-depth", "--min-depth", "--exclude", "--color", "--threads", "--size",
@@ -212,21 +214,30 @@ def _option_problem(first, rest):
             if name not in longs:
                 return "%s with an option AEGIS doesn't know (%s)" % (first, name[:30])
             if not eq and name in _LONG_VALUE:
-                if name == "--glob" and first == "fd":
-                    continue  # fd's --glob is a switch
-                if i < len(rest):
+                if name in ("--glob", "--extension") and first in ("fd", "file"):
+                    if not (first == "fd" and name == "--extension"):
+                        continue  # a switch for this program
+                # Never take a word starting with "-" as a value: check it as an option instead.
+                if i < len(rest) and not rest[i].startswith("-"):
                     val = rest[i]
                     i += 1
             if name == "--expression":
                 scripts.append(val)
             continue
         if w.startswith("-") and len(w) > 1 and not (first == "date" and w.startswith("+")):
-            for j, ch in enumerate(w[1:], 1):
+            j, body = 1, w
+            while j < len(body):
+                ch = body[j]
+                if ch in _DIGIT_VALUE.get(first, ""):
+                    j += 1
+                    while j < len(body) and body[j].isdigit():
+                        j += 1
+                    continue
                 if ch in _OPTIONAL_VALUE.get(first, ""):
                     break  # its value, if any, is the rest of this word
                 if ch in takes_value:
-                    val = w[j + 1:]
-                    if not val and i < len(rest):
+                    val = body[j + 1:]
+                    if not val and i < len(rest) and not rest[i].startswith("-"):
                         val = rest[i]
                         i += 1
                     if first == "sed" and ch == "e":
@@ -234,6 +245,7 @@ def _option_problem(first, rest):
                     break
                 if ch not in letters:
                     return "%s with an option AEGIS doesn't know (-%s)" % (first, ch)
+                j += 1
             continue
         positional.append(w)
     if first == "sed":
