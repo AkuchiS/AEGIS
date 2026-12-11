@@ -105,12 +105,37 @@ _SECRET_WORD = re.compile(r"(?:^|/|~)\.(?:env\b|npmrc|pypirc|netrc|git-credentia
                           r"azure|config/gcloud|config/gh)(?:/|$)|id_(?:rsa|ed25519|ecdsa|dsa)\b|\.(?:pem|p12|pfx|key|keystore|kdbx)$|"
                           r"(?:^|/)credentials(?:\.json)?$|(?:^|/)secrets?\.(?:json|ya?ml|toml|env)$|Library/Keychains|"
                           r"(?:^|/)\.claude\.json$|auth\.json$|(?:^|/)\.codex/|^/etc/(?:shadow|gshadow|master\.passwd|"
-                          r"sudoers|ssh/ssh_host_\w+_key$|ssl/private)|^/root/|^/var/root/|^/var/db/(?:dslocal|sudo)", re.I)
+                          r"sudoers|ssh/ssh_host_\w+_key$|ssl/private)|^/private/etc/(?:master\.passwd|shadow|sudoers|ssh/ssh_host_)|^/root/|^/var/root/|^/var/db/(?:dslocal|sudo)", re.I)
 _SECRET_VAR = re.compile(r"\$\{?[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASS(?:WORD)?|CRED|AUTH|PRIVATE|SESSION|COOKIE)[A-Za-z_]*\}?", re.I)
 # read-only programs that can still write a file with an option
 _WRITES_WITH = {"sort": ("-o", "--output"), "tree": ("-o",), "jq": (), "yq": ("-i", "--inplace"),
                 "base64": ("-o", "--output"), "md5": ("-o",),
                 "uniq": (), "xxd": (), "diff": ("--output",), "shasum": (), "column": ()}
+# Programs that only look when given no action words, but change settings when given some.
+_CHANGES_WITH_ARGS = {"ip", "ifconfig", "hostname", "date", "route", "arp", "ss", "netstat", "lsof", "ping", "top"}
+_NET_ACTIONS = {"add", "del", "delete", "flush", "set", "change", "replace", "append", "up", "down", "inet", "inet6",
+                "alias", "-alias", "mtu", "ether", "lladdr", "create", "destroy", "plumb", "unplumb", "dev", "-d", "-s",
+                "-k", "-K", "-F", "-n"}
+
+
+def _changes_setting(first, rest):
+    pos = [w for w in rest if not w.startswith("-")]
+    if first == "ip":
+        return any(w in _NET_ACTIONS for w in rest) and not (rest and rest[-1] in ("show", "list", "ls"))
+    if first == "ifconfig":
+        return len(pos) > 1 or any(w in _NET_ACTIONS for w in rest)
+    if first in ("route", "arp"):
+        return any(w in ("add", "delete", "del", "flush", "change", "-d", "-s", "-n") and w not in ("-n",) for w in rest) \
+            or (first == "route" and pos[:1] in (["add"], ["delete"], ["flush"], ["change"]))
+    if first == "hostname":
+        return bool(pos) or any(w in ("-F", "--file", "-b", "--boot") for w in rest)
+    if first == "date":
+        return "-s" in rest or any(w.startswith("--set") for w in rest) or any(not w.startswith("+") for w in pos)
+    if first == "ss":
+        return "-K" in rest or "--kill" in rest
+    return False
+
+
 _SED_WRITE = re.compile(r"(?:^|[;}\n])\s*[0-9,$/!]*\s*[wWe](?:\s|$)|/[gpiIM0-9]*[wWe](?:\s|;|$)")
 
 _DENY_C = [(re.compile(p, re.I), why) for p, why in _DENY]
@@ -160,6 +185,9 @@ def check_command(command):
                     (first in ("uniq", "xxd") and len(pos) >= 2):
                 best = _worst(best, (ASK, "writes to a file"))
                 continue
+        if first in _CHANGES_WITH_ARGS and _changes_setting(first, rest):
+            best = _worst(best, (ASK, "changes a system setting (%s)" % first))
+            continue
         if first == "sed" and any(_SED_WRITE.search(w) for w in rest if not w.startswith("-")):
             best = _worst(best, (ASK, "sed that writes files or runs commands"))
             continue

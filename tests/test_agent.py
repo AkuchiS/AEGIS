@@ -254,9 +254,17 @@ class TestAgentReview(unittest.TestCase):
 class TestAgentReview2(unittest.TestCase):
     def test_more_gate_cases(self):
         for c in ("cat /etc/shadow", "sudo cat /etc/sudoers", "yq -i '.debug = true' config.yaml",
-                  "git diff --output=important.txt", "less /root/.bash_history"):
+                  "git diff --output=important.txt", "less /root/.bash_history", "ip addr flush dev eth0",
+                  "ifconfig en0 down", "sudo route delete default", "hostname evil", "date 0101000026",
+                  "cat /private/etc/master.passwd", "ip link set eth0 down"):
             with self.subTest(c=c):
                 self.assertNotEqual(gate.check_command(c)[0], "allow")
+
+    def test_network_reads_still_allowed(self):
+        for c in ("ip addr", "ip -br a", "ip route show", "ifconfig", "ifconfig en0", "hostname", "date +%F",
+                  "ping -c 1 127.0.0.1", "netstat -an"):
+            with self.subTest(c=c):
+                self.assertEqual(gate.check_command(c)[0], "allow")
 
     def test_whole_private_key_hidden(self):
         body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" * 4
