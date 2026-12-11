@@ -336,6 +336,8 @@ class TestReadOnlyOptions(unittest.TestCase):
         "more -p v README.md", "more --pattern=v README.md", "less -k keys.bin README.md",
         "LESS_IS_MORE=1 less -p v README.md", "LESS_IS_MORE=1 less --pattern=v README.md",
         "PAGER=./x.sh man ls", "LD_PRELOAD=./x.so ls", "GIT_EXTERNAL_DIFF=./x git diff",
+        "git fetch origin", "jq -n env", "jq -n '$ENV.OPENAI_API_KEY'", "yq -n 'strenv(TOKEN)'", "ps eww",
+        "ps -E", "ps auxe",
     ]
     PLAIN = [
         "sort -n f", "sort -k2 -t, f", "tree -L 2", "fd -e py", "fd -H -t f x", "file -b x", "less -R README.md",
@@ -345,7 +347,7 @@ class TestReadOnlyOptions(unittest.TestCase):
         "ip route show", "ip -j route", "ss -tlnp", "netstat -an", "lsof -i :8080", "lsof -nP -iTCP", "df -h",
         "diff -u a b", "printf '%s\\n' hi", "base64 -d f",
         "awk --field-separator , '{print $1}' f", "lsof -i -nP", "lsof -iTCP:443", "md5 -s hello", "rg --type py x",
-        "LC_ALL=C sort f", "TZ=UTC date", "lsof -r5 -nP", "ag -A 3 x .", "file --extension x", "fd --extension py", "diff --context=3 a b",
+        "ps aux", "ps -ef", "jq '.name' package.json", "git log -3", "LC_ALL=C sort f", "TZ=UTC date", "lsof -r5 -nP", "ag -A 3 x .", "file --extension x", "fd --extension py", "diff --context=3 a b",
     ]
 
     def test_risky_options_ask(self):

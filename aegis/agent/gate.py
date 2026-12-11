@@ -99,7 +99,7 @@ _READ_ONLY = {
     "lsof", "netstat", "ss", "ifconfig", "ip", "dig", "nslookup", "host", "ping", "traceroute", "sleep",
 }
 _GIT_READ = {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "ls-files", "blame", "describe",
-             "config", "tag", "stash", "fetch", "grep", "shortlog", "reflog", "worktree", "ls-remote"}
+             "config", "tag", "stash", "grep", "shortlog", "reflog", "worktree", "ls-remote"}
 
 _SECRET_WORD = re.compile(r"(?:^|/|~)\.(?:env\b|npmrc|pypirc|netrc|git-credentials|pgpass|my\.cnf)|(?:^|/)\.(?:ssh|aws|gnupg|kube|docker|"
                           r"azure|config/gcloud|config/gh)(?:/|$)|id_(?:rsa|ed25519|ecdsa|dsa)\b|\.(?:pem|p12|pfx|key|keystore|kdbx)$|"
@@ -315,6 +315,11 @@ def check_command(command):
         rest = words[1:]
         if any(_SECRET_WORD.search(w) for w in rest) or any(_SECRET_VAR.search(w) for w in words):
             best = _worst(best, (ASK, "reads saved passwords or keys"))
+            continue
+        if (first in ("jq", "yq") and any(re.search(r"\$ENV|\benv\b|\bstrenv\b|\$__prog|input_filename|\$__loc__", w)
+                                          for w in rest)) or \
+                (first == "ps" and (any("E" in w for w in rest) or any("e" in w for w in rest if not w.startswith("-")))):
+            best = _worst(best, (ASK, "shows saved settings, which can include keys"))
             continue
         if first in ("uniq", "xxd") and len([w for w in rest if not w.startswith("-")]) >= 2:
             best = _worst(best, (ASK, "writes to a file"))
