@@ -200,6 +200,7 @@ def _hide_keys(s):
 def scan_text(text):
     """Screen untrusted text. Returns {risk, score, action, matches}; action is allow / flag / quarantine."""
     text = (text or "")[:MAX_TEXT]
+    text, _ = secrets.redact(text)  # no part of a key can end up in a snippet
     variants = _variants(text)
     matches, score = [], 0
     for rid, weight, rx, desc in _COMPILED:

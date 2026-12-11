@@ -274,6 +274,11 @@ _GIT_LIST_FLAGS = {"-a", "-r", "-v", "-vv", "--list", "-l", "--all", "--remotes"
                    "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--column", "--no-column"}
 
 
+def _git_short_risky(sub):
+    """Subcommands where -O/-o/-e (also with the value attached) open files, write, or edit."""
+    return sub in ("grep", "log", "show", "diff", "config", "branch", "tag", "whatchanged", "shortlog", "blame")
+
+
 def _git_problem(args):
     """None if this git command only looks; otherwise why it needs a person."""
     i = 0
@@ -290,10 +295,15 @@ def _git_problem(args):
     sub, rest = args[i], args[i + 1:]
     opts = [w for w in rest if w.startswith("-")]
     pos = [w for w in rest if not w.startswith("-")]
-    if any(w.startswith(("--output", "--ext-diff", "--textconv", "--exec", "--upload-pack", "--receive-pack",
-                         "--edit", "--open-files-in-pager")) or w in ("-o", "-O", "-e")
-           for w in rest):
-        return "git writing a file, opening an editor or running a helper"
+    risky_long = ("--output", "--output-directory", "--ext-diff", "--textconv", "--exec", "--exec-path",
+                  "--upload-pack", "--receive-pack", "--edit", "--edit-description", "--open-files-in-pager")
+    for w in rest:
+        name = w.split("=", 1)[0]
+        # git accepts any unambiguous start of a long option (--out = --output), so match both ways
+        if name.startswith("--") and len(name) >= 4 and any(r.startswith(name) or name.startswith(r) for r in risky_long):
+            return "git writing a file, opening an editor or running a helper"
+        if not name.startswith("--") and name.startswith(("-O", "-o", "-e")) and _git_short_risky(sub):
+            return "git writing a file, opening an editor or running a helper"
     if sub in _GIT_LOOK:
         return None
     if sub in ("branch", "tag"):
@@ -365,7 +375,12 @@ def check_command(command):
             continue
         first = words[0].rsplit("/", 1)[-1]
         rest = words[1:]
-        if any(_SECRET_WORD.search(w) for w in rest) or any(_SECRET_VAR.search(w) for w in words):
+        def _paths(w):  # the word, without a leading redirection (<file), and the path in a git REV:path
+            yield w
+            yield w.lstrip("0123456789<>&")
+            if ":" in w:
+                yield w.split(":", 1)[1]
+        if any(_SECRET_WORD.search(p) for w in rest for p in _paths(w)) or any(_SECRET_VAR.search(w) for w in words):
             best = _worst(best, (ASK, "reads saved passwords or keys"))
             continue
         if (first in ("jq", "yq") and any(re.search(r"\$ENV|\benv\b|\bstrenv\b|\$__prog|input_filename|\$__loc__", w)
