@@ -107,42 +107,135 @@ _SECRET_WORD = re.compile(r"(?:^|/|~)\.(?:env\b|npmrc|pypirc|netrc|git-credentia
                           r"(?:^|/)\.claude\.json$|auth\.json$|(?:^|/)\.codex/|^/etc/(?:shadow|gshadow|master\.passwd|"
                           r"sudoers|ssh/ssh_host_\w+_key$|ssl/private)|^/private/etc/(?:master\.passwd|shadow|sudoers|ssh/ssh_host_)|^/root/|^/var/root/|^/var/db/(?:dslocal|sudo)", re.I)
 _SECRET_VAR = re.compile(r"\$\{?[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASS(?:WORD)?|CRED|AUTH|PRIVATE|SESSION|COOKIE)[A-Za-z_]*\}?", re.I)
-# read-only programs that can still write a file with an option
-_WRITES_WITH = {"sort": ("-o", "--output"), "tree": ("-o",), "jq": (), "yq": ("-i", "--inplace"),
-                "base64": ("-o", "--output"), "md5": ("-o",),
-                "uniq": (), "xxd": (), "diff": ("--output",), "shasum": (), "column": ()}
-# Programs that only look when given no action words, but change settings when given some.
-_CHANGES_WITH_ARGS = {"fd", "file", "less", "more", "ip", "ifconfig", "hostname", "date", "route", "arp", "ss", "netstat", "lsof", "ping", "top"}
-_NET_ACTIONS = {"add", "del", "delete", "flush", "set", "change", "replace", "append", "up", "down", "inet", "inet6",
-                "alias", "-alias", "mtu", "ether", "lladdr", "create", "destroy", "plumb", "unplumb", "dev", "-d", "-s",
-                "-k", "-K", "-F", "-n"}
+# Programs on the read-only list that some options turn into writers, setting-changers or launchers.
+# For these, an option is allowed only if it is on the program's safe list; anything else is "ask".
+# (short letters allowed alone, short letters that take a value, long options allowed)
+_SAFE_OPTS = {
+    "sort": ("bdfgiMhnRrVcCsumz", "ktST", {"--reverse", "--numeric-sort", "--human-numeric-sort", "--unique", "--key",
+             "--field-separator", "--ignore-case", "--version-sort", "--general-numeric-sort", "--month-sort",
+             "--stable", "--check", "--zero-terminated", "--ignore-leading-blanks", "--dictionary-order",
+             "--random-sort"}),
+    "tree": ("adfilpsughDFrtvUCnAJXxQN", "LIP", {"--dirsfirst", "--noreport", "--charset", "--gitignore", "--du",
+             "--prune", "--filelimit", "--sort"}),
+    "base64": ("dD", "ibw", {"--decode", "--ignore-garbage", "--wrap", "--input"}),
+    "fd": ("HIsiFgLpau01q", "edtEcjS", {"--hidden", "--no-ignore", "--case-sensitive", "--ignore-case",
+           "--fixed-strings", "--glob", "--follow", "--full-path", "--absolute-path", "--unrestricted", "--extension",
+           "--type", "--max-depth", "--min-depth", "--exclude", "--color", "--threads", "--size", "--max-results",
+           "--changed-within", "--changed-before", "--owner", "--print0", "--quiet"}),
+    "file": ("bihkLlNnprsv0", "mfFeP", {"--brief", "--mime", "--mime-type", "--mime-encoding", "--dereference",
+             "--no-dereference", "--keep-going", "--special-files", "--extension", "--apple", "--print0",
+             "--separator", "--files-from", "--magic-file", "--exclude"}),
+    "less": ("NnSRrXFiIMmqQsuUwEK~", "bhjkPptxyz", {"--LINE-NUMBERS", "--chop-long-lines", "--RAW-CONTROL-CHARS",
+             "--no-init", "--quit-if-one-screen", "--ignore-case", "--IGNORE-CASE", "--pattern",
+             "--squeeze-blank-lines"}),
+    "rg": ("iSsFwxvcClLnNoqUHhabPu0", "egtTABCmjMrfEd", {"--type", "--glob", "--hidden", "--no-ignore", "--files",
+           "--files-with-matches", "--count", "--line-number", "--ignore-case", "--smart-case", "--fixed-strings",
+           "--word-regexp", "--context", "--after-context", "--before-context", "--max-count", "--json", "--vimgrep",
+           "--color", "--heading", "--no-heading", "--multiline", "--pcre2", "--only-matching", "--replace",
+           "--max-depth", "--sort", "--follow", "--glob-case-insensitive", "--unrestricted", "--invert-match",
+           "--null", "--stats", "--trim", "--type-list", "--no-filename", "--with-filename", "--text", "--binary",
+           "--regexp", "--iglob", "--type-not", "--max-columns", "--column"}),
+    "ag": ("iSsQwvlLcnuUatHf0", "ABCGgm", {"--ignore-case", "--smart-case", "--literal", "--word-regexp",
+           "--files-with-matches", "--count", "--hidden", "--unrestricted", "--all-types", "--column", "--nocolor",
+           "--noheading", "--depth", "--ignore"}),
+    "yq": ("PreCMNyYcj", "opI", {"--output-format", "--input-format", "--prettyPrint", "--exit-status", "--colors",
+           "--no-colors", "--no-doc", "--indent", "--raw-output", "--yaml-output", "--compact-output"}),
+    "awk": ("", "Fv", {"--field-separator", "--assign"}),
+    "sed": ("nEr", "e", {"--quiet", "--silent", "--regexp-extended", "--expression"}),
+    "man": ("afkw", "Ss", {"--all", "--whatis", "--apropos", "--where", "--path"}),
+    "hostname": ("sfdiIaAy", "", {"--short", "--fqdn", "--long", "--domain", "--ip-address", "--all-ip-addresses",
+                 "--alias", "--all-fqdns"}),
+    "date": ("uRIj", "dr", {"--utc", "--universal", "--rfc-email", "--iso-8601", "--rfc-3339", "--date", "--reference"}),
+    "ss": ("tuwxanlpeimsrH46o", "fA", {"--tcp", "--udp", "--listening", "--numeric", "--processes", "--all",
+           "--extended", "--memory", "--info", "--summary", "--resolve", "--no-header", "--options", "--family",
+           "--query", "--ipv4", "--ipv6"}),
+    "netstat": ("anrlvtuWecgisS46xAbdhmLB", "fIp", {"--numeric", "--listening", "--programs", "--tcp", "--udp",
+                "--route", "--interfaces", "--statistics", "--all", "--extend", "--wide"}),
+    "lsof": ("nPlUwVRbhKNtaT", "pcuigsdFrkoOEe", set()),
+    "printf": ("", "", set()),
+    "df": ("aHhiklmPTtgbc", "BxtX", {"--human-readable", "--si", "--inodes", "--local", "--portability",
+           "--print-type", "--total", "--all", "--type", "--exclude-type", "--output", "--block-size"}),
+    "diff": ("ciwbBEZqsyNrptTaudn", "UCxXIWSLFD", {"--unified", "--context", "--ignore-case", "--ignore-all-space",
+             "--ignore-space-change", "--ignore-blank-lines", "--brief", "--report-identical-files", "--recursive",
+             "--new-file", "--side-by-side", "--text", "--strip-trailing-cr", "--color", "--exclude", "--label",
+             "--suppress-common-lines", "--normal", "--minimal", "--no-dereference", "--show-c-function",
+             "--expand-tabs", "--width", "--ignore-matching-lines"}),
+}
+_SAFE_OPTS["more"] = _SAFE_OPTS["less"]
+_IP_OPTS = {"-br", "-brief", "-4", "-6", "-c", "-color", "-s", "-stats", "-d", "-details", "-j", "-json", "-p",
+            "-pretty", "-o", "-oneline", "-h", "-human"}
+_IP_OBJECTS = {"a", "addr", "address", "l", "link", "r", "ro", "route", "n", "neigh", "neighbor", "neighbour",
+               "rule", "maddr", "maddress", "-br"}
+_SED_SAFE = re.compile(r"^\s*(?:(?:\d+|\$|/(?:[^/\\]|\\.)*/)(?:\s*,\s*(?:\d+|\$|/(?:[^/\\]|\\.)*/))?)?\s*!?\s*"
+                       r"(?:[pdqn=]|s/(?:[^/\\]|\\.)*/(?:[^/\\]|\\.)*/[gpI0-9]*)?\s*$")
+_AWK_RISK = re.compile(r"system|getline|close|fflush|@include|@load|@namespace|[>|]|\bENVIRON\b|\bPROCINFO\b")
 
 
-def _changes_setting(first, rest):
-    pos = [w for w in rest if not w.startswith("-")]
+def _option_problem(first, rest):
+    """For programs in _SAFE_OPTS: None if every option is on the safe list, else a reason."""
     if first == "ip":
-        return any(w in _NET_ACTIONS for w in rest) and not (rest and rest[-1] in ("show", "list", "ls"))
+        objs = [w for w in rest if not w.startswith("-")]
+        if any(w.startswith("-") and w not in _IP_OPTS for w in rest):
+            return "ip with an option AEGIS doesn't know"
+        if objs and (objs[0] not in _IP_OBJECTS or (len(objs) > 1 and objs[1] not in ("show", "list", "ls", "lst", "sh", "get"))):
+            return "ip changing network settings"
+        return None
     if first == "ifconfig":  # looking takes at most an interface name and a listing option
-        return len(pos) > 1 or any(w.startswith("-") and w not in ("-a", "-l", "-u", "-d", "-v", "-L", "-m") for w in rest)
-    if first in ("route", "arp"):
-        return any(w in ("add", "delete", "del", "flush", "change", "-d", "-s", "-n") and w not in ("-n",) for w in rest) \
-            or (first == "route" and pos[:1] in (["add"], ["delete"], ["flush"], ["change"]))
-    if first == "hostname":
-        return bool(pos) or any(w in ("-F", "--file", "-b", "--boot") for w in rest)
-    if first == "date":
-        return "-s" in rest or any(w.startswith("--set") for w in rest) or any(not w.startswith("+") for w in pos)
-    if first == "fd":
-        return any(w in ("-x", "-X", "--exec", "--exec-batch") or w.startswith(("--exec=", "--exec-batch=")) for w in rest)
-    if first == "file":
-        return any(w == "-C" or w.startswith("--compile") for w in rest)
-    if first in ("less", "more"):
-        return any(w in ("-o", "-O") or w.startswith(("-o", "-O", "--log-file", "--LOG-FILE")) for w in rest)
-    if first == "ss":
-        return "-K" in rest or "--kill" in rest
-    return False
+        pos = [w for w in rest if not w.startswith("-")]
+        if len(pos) > 1 or any(w.startswith("-") and w not in ("-a", "-l", "-u", "-d", "-v", "-L", "-m") for w in rest):
+            return "ifconfig changing network settings"
+        return None
+    letters, takes_value, longs = _SAFE_OPTS[first]
+    scripts, positional, i = [], [], 0
+    while i < len(rest):
+        w = rest[i]
+        i += 1
+        if w == "--":
+            positional += rest[i:]
+            break
+        if w.startswith("+") and first in ("less", "more", "man"):
+            return "%s starting with a command" % first
+        if w.startswith("--"):
+            name, eq, val = w.partition("=")
+            if name not in longs:
+                return "%s with an option AEGIS doesn't know (%s)" % (first, name[:30])
+            if name == "--expression":
+                if eq:
+                    scripts.append(val)
+                elif i < len(rest):
+                    scripts.append(rest[i])
+                    i += 1
+            continue
+        if w.startswith("-") and len(w) > 1 and not (first == "date" and w.startswith("+")):
+            for j, ch in enumerate(w[1:], 1):
+                if ch in takes_value:
+                    val = w[j + 1:]
+                    if not val and i < len(rest):
+                        val = rest[i]
+                        i += 1
+                    if first == "sed" and ch == "e":
+                        scripts.append(val)
+                    break
+                if ch not in letters:
+                    return "%s with an option AEGIS doesn't know (-%s)" % (first, ch)
+            continue
+        positional.append(w)
+    if first == "sed":
+        if not scripts and positional:
+            scripts.append(positional.pop(0))
+        for sc in scripts:
+            if not all(_SED_SAFE.match(part) for part in re.split(r"[;\n]", sc)):
+                return "sed that may write files or run commands"
+    if first == "awk":
+        prog = positional[:1]
+        if not prog or _AWK_RISK.search(prog[0]):
+            return "awk that may write files or run commands"
+    if first == "hostname" and positional:
+        return "hostname setting a new name"
+    if first == "date" and any(not p.startswith("+") for p in positional):
+        return "date setting the clock"
+    return None
 
-
-_SED_WRITE = re.compile(r"(?:^|[;}\n])\s*[0-9,$/!]*\s*[wWe](?:\s|$)|/[gpiIM0-9]*[wWe](?:\s|;|$)")
 
 _DENY_C = [(re.compile(p, re.I), why) for p, why in _DENY]
 _ASK_C = [(re.compile(p, re.I), why) for p, why in _ASK]
@@ -184,19 +277,14 @@ def check_command(command):
         if any(_SECRET_WORD.search(w) for w in rest) or any(_SECRET_VAR.search(w) for w in words):
             best = _worst(best, (ASK, "reads saved passwords or keys"))
             continue
-        if first in _WRITES_WITH:
-            pos = [w for w in rest if not w.startswith("-")]
-            if any(w == o or w.startswith(o + "=") or (o == "-o" and w.startswith("-o") and len(w) > 2)
-                   for w in rest for o in _WRITES_WITH[first]) or \
-                    (first in ("uniq", "xxd") and len(pos) >= 2):
-                best = _worst(best, (ASK, "writes to a file"))
+        if first in ("uniq", "xxd") and len([w for w in rest if not w.startswith("-")]) >= 2:
+            best = _worst(best, (ASK, "writes to a file"))
+            continue
+        if first in _SAFE_OPTS or first in ("ip", "ifconfig"):
+            problem = _option_problem(first, rest)
+            if problem:
+                best = _worst(best, (ASK, problem))
                 continue
-        if first in _CHANGES_WITH_ARGS and _changes_setting(first, rest):
-            best = _worst(best, (ASK, "changes a system setting (%s)" % first))
-            continue
-        if first == "sed" and any(_SED_WRITE.search(w) for w in rest if not w.startswith("-")):
-            best = _worst(best, (ASK, "sed that writes files or runs commands"))
-            continue
         if first == "git":
             sub = next((w for w in words[1:] if not w.startswith("-")), "")
             if any(w.startswith(("--output", "--output-directory")) or w == "-o" for w in words[1:]):
@@ -208,8 +296,6 @@ def check_command(command):
         elif first == "find" and any(w in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0",
                                            "-fprintf", "-fls") for w in words):
             best = _worst(best, (ASK, "find that changes or runs things"))
-        elif first in ("sed", "awk") and any(w.startswith("-i") or w == "--in-place" for w in words):
-            best = _worst(best, (ASK, "edits files in place"))
         elif first in ("curl", "wget", "http", "xh"):
             best = _worst(best, (ASK, "contacts a website"))
         elif first not in _READ_ONLY and first != "git":

@@ -306,5 +306,46 @@ class TestAgentReview2(unittest.TestCase):
             self.assertEqual(f[fid]["status"], "unknown", fid)
 
 
+class TestReadOnlyOptions(unittest.TestCase):
+    """Codex's full sweep of the read-only list (fifth Agent review). Each must not be 'allow'."""
+    RISKY = [
+        "sort -ro out.txt in.txt", "sort --compress-program=./c -S 1K in.txt", "tree -ao out.txt .",
+        "base64 -do out.bin -i in.b64", "fd -xsh", "fd -Xsh", "fd -Hx sh", "fd -l .", "file -bC -m magic",
+        "file -z a.gz", "file -zS a.gz", "less '+!id' README.md", "less +v README.md", "less -fo log README.md",
+        "more '+!id' README.md", "more -fo log README.md", "rg --pre p.sh x README.md", "rg -z x a.gz",
+        "rg --hostname-bin h --hyperlink-format=default x R", "ag --pager=./p.sh x .", "yq -Pi '.a = 1' c.yml",
+        "yq -yi '.a = 1' c.yml", "yq --in-place -y '.a = 1' c.yml", "yq -s '.name' i.yml", "yq --split-exp '.n' i.yml",
+        "awk -f s.awk i", "awk --file=s.awk i", "awk -E s.awk i", "awk --include=s.awk '{print}' i",
+        "awk -e '@include \"s.awk\"' i", "awk -dvars.out 'BEGIN { x=1 }'", "awk --profile '{print}' i",
+        "awk -l ext '{print}' i", "sed -f s.sed i", "sed --in-place=.bak 's/a/b/' i", "sed -Ei 's/a/b/' i",
+        "sed -n -I.bak 's/a/b/' i", "sed '-ew out.txt' i", "sed --expression='w out.txt' i", "sed -e'e id' i",
+        "sed 's#a#b#w out.txt' i", "sed 's#a#id#e' i", "sed 'wout.txt' i", "man -P ./p.sh ls", "man --pager=cat ls",
+        "man -Hfirefox ls", "man -C man.conf ls", "man -t ls", "man -Tpdf ls", "man -Z ls", "man -X ls",
+        "man -p t ls", "hostname -Fname.txt", "hostname --file=name.txt", "date -s2026-12-11", "ip -batch c.ip",
+        "ip -b c.ip", "ip route restore", "ip rule restore", "ip r a default via 192.0.2.1",
+        "ip netns attach blue 1234", "ip xfrm policy update dir out action block", "ss -D d.dump",
+        "ss --diag=d.dump", "ss -Knt", "netstat -sz", "lsof -Dbcache.out", "printf -v r %s x", "df --sync",
+        "diff -l a b", "diff --paginate a b",
+    ]
+    PLAIN = [
+        "sort -n f", "sort -k2 -t, f", "tree -L 2", "fd -e py", "fd -H -t f x", "file -b x", "less -R README.md",
+        "rg -n foo", "rg --type py foo", "ag foo", "yq '.a' c.yml", "yq -o json '.a' c.yml", "awk '{print $1}' f",
+        "awk -F, '{print $2}' f", "sed -n '1,5p' f", "sed 's/a/b/g' f", "sed -E 's/x+/y/' f", "man ls",
+        "man -k grep", "hostname", "hostname -s", "date", "date +%F", "date -u +%s", "ip addr", "ip -br a",
+        "ip route show", "ip -j route", "ss -tlnp", "netstat -an", "lsof -i :8080", "lsof -nP -iTCP", "df -h",
+        "diff -u a b", "printf '%s\\n' hi", "base64 -d f",
+    ]
+
+    def test_risky_options_ask(self):
+        for c in self.RISKY:
+            with self.subTest(c=c):
+                self.assertNotEqual(gate.check_command(c)[0], "allow")
+
+    def test_plain_reads_allowed(self):
+        for c in self.PLAIN:
+            with self.subTest(c=c):
+                self.assertEqual(gate.check_command(c)[0], "allow")
+
+
 if __name__ == "__main__":
     unittest.main()
