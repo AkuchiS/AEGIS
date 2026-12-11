@@ -9,20 +9,34 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.9", "3.12"]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.12"
+          # The Python that ships with macOS (3.9) — what most Mac owners will run AEGIS with.
+          - os: macos-latest
+            python-version: system
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.python-version != 'system'
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Use the system Python
+        if: matrix.python-version == 'system'
+        run: echo "PY=/usr/bin/python3" >> "$GITHUB_ENV"
       - name: Unit tests (stdlib only, no network except a local test server)
-        run: python -m unittest discover -s tests -t . -v
+        run: ${PY:-python} --version && ${PY:-python} -m unittest discover -s tests -t . -v
       - name: Smoke run (read-only)
-        run: ./aegis.sh check --json > /dev/null
+        run: ${PY:-python} -m aegis check --json > /dev/null
         env:
           AEGIS_HOME: ${{ runner.temp }}/aegis
+          PYTHONDONTWRITEBYTECODE: "1"
