@@ -98,14 +98,12 @@ _READ_ONLY = {
     "column", "nl", "md5", "md5sum", "shasum", "sha256sum", "base64", "xxd", "od", "strings", "man", "sw_vers",
     "lsof", "netstat", "ss", "ifconfig", "ip", "dig", "nslookup", "host", "ping", "traceroute", "sleep",
 }
-_GIT_READ = {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "ls-files", "blame", "describe",
-             "config", "tag", "stash", "grep", "shortlog", "reflog", "worktree", "ls-remote"}
 
 _SECRET_WORD = re.compile(r"(?:^|/|~)\.(?:env\b|npmrc|pypirc|netrc|git-credentials|pgpass|my\.cnf)|(?:^|/)\.(?:ssh|aws|gnupg|kube|docker|"
                           r"azure|config/gcloud|config/gh)(?:/|$)|id_(?:rsa|ed25519|ecdsa|dsa)\b|\.(?:pem|p12|pfx|key|keystore|kdbx)$|"
                           r"(?:^|/)credentials(?:\.json)?$|(?:^|/)secrets?\.(?:json|ya?ml|toml|env)$|Library/Keychains|"
                           r"(?:^|/)\.claude\.json$|auth\.json$|(?:^|/)\.codex/|^/etc/(?:shadow|gshadow|master\.passwd|"
-                          r"sudoers|ssh/ssh_host_\w+_key$|ssl/private)|^/private/etc/(?:master\.passwd|shadow|sudoers|ssh/ssh_host_)|^/root/|^/var/root/|^/var/db/(?:dslocal|sudo)", re.I)
+                          r"sudoers|ssh/ssh_host_\w+_key$|ssl/private)|^/proc/(?:self|\d+|thread-self)/(?:task/\d+/)?environ$|^/private/etc/(?:master\.passwd|shadow|sudoers|ssh/ssh_host_)|^/root/|^/var/root/|^/var/db/(?:dslocal|sudo)", re.I)
 _SECRET_VAR = re.compile(r"\$\{?[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASS(?:WORD)?|CRED|AUTH|PRIVATE|SESSION|COOKIE)[A-Za-z_]*\}?", re.I)
 # Programs on the read-only list that some options turn into writers, setting-changers or launchers.
 # For these, an option is allowed only if it is on the program's safe list; anything else is "ask".
@@ -270,6 +268,60 @@ def _option_problem(first, rest):
 _SAFE_ENV = {"LC_ALL", "LC_CTYPE", "LC_COLLATE", "LC_NUMERIC", "LC_TIME", "LANG", "LANGUAGE", "TZ", "NO_COLOR",
              "CLICOLOR", "COLUMNS", "LINES", "TERM"}
 
+_GIT_LOOK = {"status", "log", "diff", "show", "blame", "describe", "rev-parse", "ls-files", "grep", "shortlog",
+             "ls-remote", "cat-file", "ls-tree", "rev-list", "name-rev", "merge-base", "whatchanged", "count-objects"}
+_GIT_LIST_FLAGS = {"-a", "-r", "-v", "-vv", "--list", "-l", "--all", "--remotes", "--verbose", "--show-current",
+                   "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--column", "--no-column"}
+
+
+def _git_problem(args):
+    """None if this git command only looks; otherwise why it needs a person."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):  # options before the subcommand
+        if args[i] == "-C" and i + 1 < len(args):
+            i += 2
+            continue
+        if args[i] in ("--no-pager", "-P", "--no-optional-locks", "--literal-pathspecs"):
+            i += 1
+            continue
+        return "git with a setting that can change what it runs (%s)" % args[i][:20]
+    if i >= len(args):
+        return None
+    sub, rest = args[i], args[i + 1:]
+    opts = [w for w in rest if w.startswith("-")]
+    pos = [w for w in rest if not w.startswith("-")]
+    if any(w.startswith(("--output", "--ext-diff", "--textconv", "--exec", "--upload-pack", "--receive-pack",
+                         "--edit", "--open-files-in-pager")) or w in ("-o", "-O", "-e")
+           for w in rest):
+        return "git writing a file, opening an editor or running a helper"
+    if sub in _GIT_LOOK:
+        return None
+    if sub in ("branch", "tag"):
+        ok = all(o.split("=", 1)[0] in _GIT_LIST_FLAGS or o.startswith(("--sort=", "--format=")) for o in opts)
+        if ok and (not pos or any(o.split("=", 1)[0] in ("--list", "-l", "--contains", "--no-contains", "--merged",
+                                                          "--no-merged", "--points-at") for o in opts)):
+            return None
+        return "changes the project (git %s)" % sub
+    if sub == "config":
+        safe = {"--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin", "--show-scope", "--name-only",
+                "--global", "--local", "--system", "--null", "-z", "--type", "--bool", "--int", "--path"}
+        if all(o.split("=", 1)[0] in safe for o in opts) and (
+                any(o in ("--list", "-l") for o in opts) or len(pos) == 1 or
+                (any(o in ("--get", "--get-all", "--get-regexp") for o in opts) and len(pos) <= 2)):
+            return None
+        return "changes git's settings"
+    if sub == "stash" and pos[:1] in (["list"], ["show"]):  # plain "git stash" saves changes
+        return None
+    if sub == "reflog" and (not pos or pos[0] == "show" or (len(pos) == 1 and pos[0] not in (
+            "delete", "expire", "exists", "drop", "write"))):
+        return None
+    if sub == "worktree" and pos[:1] == ["list"]:
+        return None
+    if sub == "remote" and (not pos or pos[0] in ("show", "get-url")) and all(o in ("-v", "--verbose") for o in opts):
+        return None
+    return "changes the project (git %s)" % sub
+
+
 _DENY_C = [(re.compile(p, re.I), why) for p, why in _DENY]
 _ASK_C = [(re.compile(p, re.I), why) for p, why in _ASK]
 _SPLIT = re.compile(r"\|\||&&|;|\||&|\n")
@@ -330,13 +382,9 @@ def check_command(command):
                 best = _worst(best, (ASK, problem))
                 continue
         if first == "git":
-            sub = next((w for w in words[1:] if not w.startswith("-")), "")
-            if any(w.startswith(("--output", "--output-directory")) or w == "-o" for w in words[1:]):
-                best = _worst(best, (ASK, "git writing to a file"))
-                continue
-            if sub not in _GIT_READ or (sub in ("branch", "tag", "stash", "config", "remote", "worktree") and len(words) > 2
-                                        and any(not w.startswith("-") for w in words[2:])):
-                best = _worst(best, (ASK, "changes the project (git %s)" % sub))
+            problem = _git_problem(rest)
+            if problem:
+                best = _worst(best, (ASK, problem))
         elif first == "find" and any(w in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0",
                                            "-fprintf", "-fls") for w in words):
             best = _worst(best, (ASK, "find that changes or runs things"))
