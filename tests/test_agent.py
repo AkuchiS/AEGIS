@@ -333,6 +333,7 @@ class TestReadOnlyOptions(unittest.TestCase):
         "ag -A --pager=./p.sh x .", "ag -B --pager=./p.sh x .", "ag -C --pager=./p.sh x .",
         "file --extension -C -m magic", "lsof -g -Dbcache.out", "lsof -rDbcache.out",
         "diff --context -l a b", "diff --color -l a b",
+        "more -p v README.md", "more --pattern=v README.md",
     ]
     PLAIN = [
         "sort -n f", "sort -k2 -t, f", "tree -L 2", "fd -e py", "fd -H -t f x", "file -b x", "less -R README.md",

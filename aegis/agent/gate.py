@@ -162,7 +162,8 @@ _SAFE_OPTS = {
              "--suppress-common-lines", "--normal", "--minimal", "--no-dereference", "--show-c-function",
              "--expand-tabs", "--width", "--ignore-matching-lines"}),
 }
-_SAFE_OPTS["more"] = _SAFE_OPTS["less"]
+# In 'more' mode, less treats -p's value as a command (e.g. "v" opens an editor), so -p is not allowed there.
+_SAFE_OPTS["more"] = (_SAFE_OPTS["less"][0], _SAFE_OPTS["less"][1].replace("p", ""), _SAFE_OPTS["less"][2] - {"--pattern"})
 # Short options whose value can only be written straight after the letter (-i:8080), never as the next word.
 _OPTIONAL_VALUE = {"lsof": "isF"}
 # Short options whose optional value is only digits: parsing carries on after them (lsof -r5n, -gD...).
