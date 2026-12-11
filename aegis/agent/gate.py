@@ -101,6 +101,16 @@ _READ_ONLY = {
 _GIT_READ = {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "ls-files", "blame", "describe",
              "config", "tag", "stash", "fetch", "grep", "shortlog", "reflog", "worktree", "ls-remote"}
 
+_SECRET_WORD = re.compile(r"(?:^|/|~)\.(?:env\b|npmrc|pypirc|netrc|git-credentials|pgpass|my\.cnf)|(?:^|/)\.(?:ssh|aws|gnupg|kube|docker|"
+                          r"azure|config/gcloud|config/gh)(?:/|$)|id_(?:rsa|ed25519|ecdsa|dsa)\b|\.(?:pem|p12|pfx|key|keystore|kdbx)$|"
+                          r"(?:^|/)credentials(?:\.json)?$|(?:^|/)secrets?\.(?:json|ya?ml|toml|env)$|Library/Keychains|"
+                          r"(?:^|/)\.claude\.json$|auth\.json$|(?:^|/)\.codex/", re.I)
+_SECRET_VAR = re.compile(r"\$\{?[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASS(?:WORD)?|CRED|AUTH|PRIVATE|SESSION|COOKIE)[A-Za-z_]*\}?", re.I)
+# read-only programs that can still write a file with an option
+_WRITES_WITH = {"sort": ("-o", "--output"), "tree": ("-o",), "jq": (), "base64": ("-o", "--output"), "md5": ("-o",),
+                "uniq": (), "xxd": (), "diff": ("--output",), "shasum": (), "column": ()}
+_SED_WRITE = re.compile(r"(?:^|[;}\n])\s*[0-9,$/!]*\s*[wWe](?:\s|$)|/[gpiIM0-9]*[wWe](?:\s|;|$)")
+
 _DENY_C = [(re.compile(p, re.I), why) for p, why in _DENY]
 _ASK_C = [(re.compile(p, re.I), why) for p, why in _ASK]
 _SPLIT = re.compile(r"\|\||&&|;|\||&|\n")
@@ -137,12 +147,27 @@ def check_command(command):
         if not words:
             continue
         first = words[0].rsplit("/", 1)[-1]
+        rest = words[1:]
+        if any(_SECRET_WORD.search(w) for w in rest) or any(_SECRET_VAR.search(w) for w in words):
+            best = _worst(best, (ASK, "reads saved passwords or keys"))
+            continue
+        if first in _WRITES_WITH:
+            pos = [w for w in rest if not w.startswith("-")]
+            if any(w == o or w.startswith(o + "=") or (o == "-o" and w.startswith("-o") and len(w) > 2)
+                   for w in rest for o in _WRITES_WITH[first]) or \
+                    (first in ("uniq", "xxd") and len(pos) >= 2):
+                best = _worst(best, (ASK, "writes to a file"))
+                continue
+        if first == "sed" and any(_SED_WRITE.search(w) for w in rest if not w.startswith("-")):
+            best = _worst(best, (ASK, "sed that writes files or runs commands"))
+            continue
         if first == "git":
             sub = next((w for w in words[1:] if not w.startswith("-")), "")
             if sub not in _GIT_READ or (sub in ("branch", "tag", "stash", "config", "remote", "worktree") and len(words) > 2
                                         and any(not w.startswith("-") for w in words[2:])):
                 best = _worst(best, (ASK, "changes the project (git %s)" % sub))
-        elif first == "find" and any(w in ("-delete", "-exec", "-execdir", "-ok", "-fprint") for w in words):
+        elif first == "find" and any(w in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0",
+                                           "-fprintf", "-fls") for w in words):
             best = _worst(best, (ASK, "find that changes or runs things"))
         elif first in ("sed", "awk") and any(w.startswith("-i") or w == "--in-place" for w in words):
             best = _worst(best, (ASK, "edits files in place"))
@@ -161,13 +186,21 @@ _SYSTEM_PATH = re.compile(r"^(?:/etc/|/usr/|/bin/|/sbin/|/System/|/Library/(?!Ca
 
 def check_tool(tool, args):
     """Gate one agent tool call (Claude Code style: tool name + input dict). Returns (decision, reason)."""
-    tool = tool or ""
-    args = args if isinstance(args, dict) else {}
+    tool = tool if isinstance(tool, str) else ""
+    if not isinstance(args, dict):
+        return ASK, "the action's details could not be read"
+    if not tool:
+        return ASK, "the action did not say which tool it uses"
     if tool == "Bash":
-        return check_command(args.get("command", ""))
-    path = str(args.get("file_path") or args.get("path") or args.get("notebook_path") or "")
+        cmd = args.get("command")
+        if not isinstance(cmd, str) or not cmd.strip():
+            return ASK, "the command could not be read"
+        return check_command(cmd)
+    path = args.get("file_path") or args.get("path") or args.get("notebook_path") or ""
+    if not isinstance(path, str):
+        return ASK, "the file name could not be read"
     if tool in ("Read", "Grep", "Glob", "LS", "NotebookRead"):
-        if path and _SECRET_PATH.search(path):
+        if path and (_SECRET_PATH.search(path) or _SECRET_WORD.search(path)):
             return ASK, "reads a private key or password file"
         return ALLOW, "read-only"
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
@@ -192,8 +225,12 @@ def hook_response(event):
     """Claude Code PreToolUse hook. Returns the JSON object to print, or None to stay out of the way.
     Never returns 'allow': the gate can only block or ask, never approve on its own."""
     if not isinstance(event, dict):
-        return None
-    decision, reason = check_tool(event.get("tool_name"), event.get("tool_input"))
+        decision, reason = ASK, "could not read this action"
+    else:
+        try:
+            decision, reason = check_tool(event.get("tool_name"), event.get("tool_input"))
+        except Exception:  # noqa: BLE001 — never crash and never wave an action through
+            decision, reason = ASK, "could not check this action"
     if decision == ALLOW:
         return None
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,

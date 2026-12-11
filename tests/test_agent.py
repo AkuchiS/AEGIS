@@ -173,5 +173,83 @@ class TestAudit(unittest.TestCase):
         self.assertEqual(f["agent.keys.open"]["status"], "fail")
 
 
+class TestAgentReview(unittest.TestCase):
+    """Codex review of 0.2.0, 11 Dec 2026."""
+
+    def test_gate_secret_reads_and_hidden_writes(self):
+        for c in ("head -n 20 .env", "cat ~/.npmrc", "base64 ~/.aws/credentials", "echo $OPENAI_API_KEY",
+                  "sort -o important.txt /dev/null", "uniq in.txt out.txt", "sed 'w out' f", "find . -fls out",
+                  "less ~/.ssh/id_ed25519", "grep token ~/.claude.json"):
+            with self.subTest(c=c):
+                self.assertEqual(gate.check_command(c)[0], "ask")
+
+    def test_hook_odd_types_ask(self):
+        for ev in ({"tool_name": 42}, {"tool_name": "Bash", "tool_input": {"command": 42}},
+                   {"tool_name": "Read", "tool_input": {"file_path": ["x"]}}, {"tool_name": "Bash", "tool_input": "x"}, []):
+            with self.subTest(ev=ev):
+                r = gate.hook_response(ev)
+                self.assertIn(r["hookSpecificOutput"]["permissionDecision"], ("ask", "deny"))
+
+    def test_fence_hides_keys(self):
+        out, err = io.StringIO(), io.StringIO()
+        from contextlib import redirect_stderr
+        with mock.patch("sys.stdin", io.StringIO("here: " + FAKE_KEY)), redirect_stdout(out), redirect_stderr(err):
+            cli.main(["guard", "--fence", "web", "-"])
+        self.assertNotIn(FAKE_KEY, out.getvalue())
+        self.assertIn("key hidden", out.getvalue())
+
+    def _audit(self, files, unreadable=()):
+        with tempfile.TemporaryDirectory() as home:
+            os.chmod(home, 0o700)
+            for rel, content in files.items():
+                p = os.path.join(home, rel)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w") as fh:
+                    fh.write(content)
+                os.chmod(p, 0 if rel in unreadable else 0o600)
+            try:
+                return {f["id"]: f for f in audit.check(home=home, cwd=os.path.join(home, "p"))["findings"]}
+            finally:
+                for rel in unreadable:
+                    os.chmod(os.path.join(home, rel), 0o600)
+
+    def test_unreadable_is_not_ok(self):
+        if os.geteuid() == 0:
+            self.skipTest("root can read everything")
+        f = self._audit({".cursor/mcp.json": "{}"}, unreadable=(".cursor/mcp.json",))
+        self.assertEqual(f["agent.keys"]["status"], "unknown")
+        self.assertEqual(f["agent.bypass"]["status"], "unknown")
+
+    def test_codex_profile(self):
+        toml = 'profile = "unsafe"\n[profiles.unsafe]\napproval_policy = "never"\nsandbox_mode = "danger-full-access"\n'
+        f = self._audit({".codex/config.toml": toml})
+        self.assertEqual(f["agent.bypass"]["status"], "fail")
+        with mock.patch.dict("sys.modules", {"tomllib": None}):
+            f = self._audit({".codex/config.toml": toml})  # the Python 3.9/3.10 reader
+        self.assertEqual(f["agent.bypass"]["status"], "fail")
+
+    def test_logging_hook_is_not_a_gate(self):
+        st = {"hooks": {"PreToolUse": [{"matcher": "Read", "hooks": [{"type": "command", "command": "log.sh"}]}]}}
+        self.assertEqual(self._audit({".claude/settings.json": json.dumps(st)})["agent.gate"]["status"], "warn")
+        st["hooks"]["PreToolUse"][0]["matcher"] = "Bash|Edit"
+        self.assertEqual(self._audit({".claude/settings.json": json.dumps(st)})["agent.gate"]["status"], "info")
+        st["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = "/opt/AEGIS/aegis.sh gate --hook"
+        self.assertEqual(self._audit({".claude/settings.json": json.dumps(st)})["agent.gate"]["status"], "pass")
+
+    def test_trifecta_across_files_of_one_agent(self):
+        a = {"mcpServers": {"filesystem": {"command": "mcp-fs"}}}
+        b = {"mcpServers": {"browser": {"command": "mcp-browser"}}}
+        f = self._audit({".claude/settings.json": json.dumps(a), "p/.mcp.json": json.dumps(b)})
+        self.assertEqual(f["agent.trifecta"]["status"], "warn")
+
+    def test_version_ranges_not_pinned(self):
+        for v in ("^1.0.0", "~1.2.0", "1.x", ">=2", "latest", "1"):
+            spec = {"command": "npx", "args": ["-y", "some-server@" + v]}
+            self.assertIsNotNone(audit._unpinned(spec), v)
+        self.assertIsNone(audit._unpinned({"command": "npx", "args": ["-y", "@a/b@1.2.3"]}))
+        self.assertIsNone(audit._unpinned({"command": "uvx", "args": ["srv==0.4.1"]}))
+        self.assertIsNotNone(audit._unpinned({"command": "uvx", "args": ["srv>=0.4"]}))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -92,3 +92,43 @@ def find(text):
             seen.add("named")
             hits.append(("named", "Value stored under a key/password name"))
     return hits
+
+
+def _spans(text):
+    """Character ranges of every key find() would report (shapes and named values)."""
+    spans = []
+    for _kind, _name, rx in _COMPILED:
+        for m in rx.finditer(text):
+            if _PLACEHOLDER.match(m.group(0)) or len(set(m.group(0)[-20:])) <= 3:
+                continue
+            spans.append(m.span())
+    for m in _ASSIGN.finditer(text):
+        value = m.group(2)
+        if _NOT_A_KEY_NAME.search(m.group(1)) or _looks_placeholder(value):
+            continue
+        if len(value) < 20 or entropy(value) < 3.5:
+            continue
+        if not (re.search(r"[A-Za-z]", value) and re.search(r"\d", value)):
+            continue
+        if re.search(r"[()\[\]{}$<>,;]", value) or "://" in value or value.startswith(("/", "~", ".")):
+            continue
+        if re.search(r"\.(?:py|js|ts|json|ya?ml|md|txt|sh|html?|png|jpe?g)$", value, re.I):
+            continue
+        spans.append(m.span(2))
+    return spans
+
+
+def redact(text, mark="[key hidden by AEGIS]"):
+    """The same text with every key-shaped value replaced. Returns (new_text, count)."""
+    spans = sorted(_spans(text))
+    if not spans:
+        return text, 0
+    out, last, n = [], 0, 0
+    for s, e in spans:
+        if s < last:  # overlaps the previous one
+            continue
+        out.append(text[last:s])
+        out.append(mark)
+        last, n = e, n + 1
+    out.append(text[last:])
+    return "".join(out), n

@@ -23,7 +23,7 @@ import sys
 import time
 
 from aegis import __version__
-from aegis.core import report, store
+from aegis.core import report, secrets, store
 
 ABOUT = """AEGIS %s
 
@@ -138,7 +138,10 @@ def _guard(args, as_json):
             print("Could not read %s: %s" % (src, e.strerror))
             return 2
     if label:
-        print(guard.fence(text, label))
+        clean, n = secrets.redact(text)
+        print(guard.fence(clean, label))
+        if n:
+            print("AEGIS: %d key(s) in the text were replaced with a marker before fencing." % n, file=sys.stderr)
         return 0
     r = guard.scan_text(text)
     keys = guard.scan_output(text)

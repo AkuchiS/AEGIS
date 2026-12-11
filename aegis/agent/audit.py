@@ -66,10 +66,12 @@ def _toml_servers(text):
         if m:
             cur = servers.setdefault(m.group(2), {})
             continue
+        pm = re.match(r"^\[profiles\.([\"']?)([^\]\"']+)\1\]$", line)
+        if pm:
+            cur = top.setdefault("profiles", {}).setdefault(pm.group(2), {})
+            continue
         if line.startswith("["):
-            cur = None if not re.match(r"^\[mcp_servers\.", line) else cur
-            if not line.startswith("[mcp_servers."):
-                cur = "other"
+            cur = "other"  # a table AEGIS doesn't need
             continue
         kv = re.match(r"^([A-Za-z_]+)\s*=\s*(.+)$", line)
         if not kv:
@@ -198,13 +200,17 @@ def _unpinned(spec):
         return None
     pkg = pkgs[0]
     if cmd in ("uvx", "pipx"):
-        return pkg if not re.search(r"==\d|@\d", pkg) else None
-    name, _, ver = pkg[1:].partition("@") if pkg.startswith("@") else ("", "", "")
-    if pkg.startswith("@"):
+        m = re.search(r"(?:==|@)(.+)$", pkg)
+        ver = m.group(1) if m else ""
+    elif pkg.startswith("@"):
         ver = pkg.split("/", 1)[-1].partition("@")[2]
     else:
         ver = pkg.partition("@")[2]
-    return pkg if (not ver or ver in ("latest", "next")) else None
+    # Pinned means one exact version. Ranges (^1.0, ~1.2, 1.x, >=2) and tags (latest) still download new code.
+    return None if _EXACT.match(ver) else pkg
+
+
+_EXACT = re.compile(r"^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 
 
 # Broad = a wildcard over a powerful command, or a whole tool. An exact saved command is not broad.
@@ -255,8 +261,10 @@ def check(home=HOME, cwd=None):
                    "Give each add-on server its own key with the smallest permissions the service offers."],
             verify="`aegis check agent` no longer lists the file."))
     if not exposed and not private:
-        out.append(finding("agent.keys", AREA, "Keys saved inside agent settings", "medium", "pass",
-                           "No keys found in %d agent settings file(s)." % len(configs)))
+        out.append(finding("agent.keys", AREA, "Keys saved inside agent settings", "medium",
+                           "unknown" if problems else "pass",
+                           "No keys found in %d agent settings file(s)." % len(configs) + (
+                               " %d more could not be read." % len(problems) if problems else "")))
 
     # 2. approvals switched off, and very broad always-allow rules
     bypass, broad = [], []
@@ -270,21 +278,31 @@ def check(home=HOME, cwd=None):
                 if isinstance(rule, str) and _BROAD.match(rule.strip()):
                     broad.append("%s: %s" % (where, rule.strip()[:50]))
         if c["kind"] == "codex":
-            ap, sb = str(d.get("approval_policy", "")), str(d.get("sandbox_mode", ""))
-            if ap == "never" and sb == "danger-full-access":
-                bypass.append("%s: approval_policy=never with sandbox_mode=danger-full-access" % where)
-            elif sb == "danger-full-access":
-                broad.append("%s: sandbox_mode=danger-full-access" % where)
+            layers = [("", d)]
+            profiles = d.get("profiles") if isinstance(d.get("profiles"), dict) else {}
+            active = d.get("profile") if isinstance(d.get("profile"), str) else None
+            layers += [(n, p) for n, p in profiles.items() if isinstance(p, dict)]
+            for name, layer in layers:
+                ap = str(layer.get("approval_policy", d.get("approval_policy", "") if name else ""))
+                sb = str(layer.get("sandbox_mode", d.get("sandbox_mode", "") if name else ""))
+                label = where if not name else "%s profile '%s'%s" % (where, name, " (the default)" if name == active else "")
+                if ap == "never" and sb == "danger-full-access":
+                    bypass.append("%s: approval_policy=never with sandbox_mode=danger-full-access" % label)
+                elif sb == "danger-full-access":
+                    broad.append("%s: sandbox_mode=danger-full-access" % label)
+    partial = (" %d settings file(s) could not be read, so this is not a full answer." % len(problems)) if problems else ""
     out.append(finding(
-        "agent.bypass", AREA, "Agents set to skip all approvals", "high", "fail" if bypass else "pass",
-        "; ".join(bypass[:5]) if bypass else "No agent is set to skip approvals in its saved settings.",
+        "agent.bypass", AREA, "Agents set to skip all approvals", "high",
+        "fail" if bypass else ("unknown" if problems else "pass"),
+        "; ".join(bypass[:5]) if bypass else "No agent is set to skip approvals in its saved settings." + partial,
         why="With approvals off, one malicious web page or email the agent reads can make it run any command.",
         steps=["Remove `\"defaultMode\": \"bypassPermissions\"` (Claude Code) or `approval_policy = \"never\"` "
                "(Codex) from the file listed. Use skip-approval modes only inside a throwaway container or VM."],
         verify="`aegis check agent` shows this as OK."))
     out.append(finding(
-        "agent.allow", AREA, "Very broad always-allow rules", "medium", "warn" if broad else "pass",
-        "; ".join(broad[:6]) if broad else "No very broad always-allow rules found.",
+        "agent.allow", AREA, "Very broad always-allow rules", "medium",
+        "warn" if broad else ("unknown" if problems else "pass"),
+        "; ".join(broad[:6]) if broad else "No very broad always-allow rules found." + partial,
         why="A rule like `Bash` or `Bash(curl:*)` lets the agent run that without asking, including when "
             "something it read has tricked it.",
         steps=["Replace each broad rule with exact ones, e.g. `Bash(npm test)` instead of `Bash(npm:*)`.",
@@ -320,17 +338,19 @@ def check(home=HOME, cwd=None):
             steps=["Use the server's https:// address."], verify="`aegis check agent` shows this as OK."))
 
     # 4. the lethal trifecta, per agent
-    tri = []
-    for c in configs:
-        cats = {"private": set(), "untrusted": set(), "outbound": set()}
+    tri, by_agent = [], {}
+    for c in configs:  # one agent can load servers from several files (user, project, state)
+        fam = c["agent"].split(" (", 1)[0]
+        cats = by_agent.setdefault(fam, {"private": set(), "untrusted": set(), "outbound": set()})
         for name, spec in c["servers"]:
             t = _server_text(name, spec)
             for cat, rx in (("private", _PRIVATE), ("untrusted", _UNTRUSTED), ("outbound", _OUTBOUND)):
                 if re.search(rx, t):
                     cats[cat].add(name[:25])
+    for fam, cats in by_agent.items():
         if all(cats.values()):
             tri.append("%s — private data: %s; outside content: %s; can send out: %s" % (
-                c["agent"], ", ".join(sorted(cats["private"])[:3]), ", ".join(sorted(cats["untrusted"])[:3]),
+                fam, ", ".join(sorted(cats["private"])[:3]), ", ".join(sorted(cats["untrusted"])[:3]),
                 ", ".join(sorted(cats["outbound"])[:3])))
     if n_servers:
         out.append(finding(
@@ -346,13 +366,16 @@ def check(home=HOME, cwd=None):
             verify="`aegis check agent` shows this as OK, or you have confirmed each server's real permissions."))
 
     # 5. is there a gate in front of actions? (Claude Code hooks)
-    has_hook = any(
-        isinstance(c["data"], dict) and isinstance(c["data"].get("hooks"), dict) and c["data"]["hooks"].get("PreToolUse")
-        for c in configs if c["kind"] == "claude-settings")
+    gate_state = _gate_state(configs)
     if any(c["agent"].startswith("Claude Code") for c in configs):
+        gate_detail = {
+            "aegis": "AEGIS's gate checks every shell command before it runs.",
+            "other": "A PreToolUse hook covers shell commands, but it is not AEGIS's gate, so AEGIS can't say what it blocks.",
+            "none": "No PreToolUse hook checks shell commands in Claude Code.",
+        }[gate_state]
         out.append(finding(
-            "agent.gate", AREA, "A check that runs before each agent action", "low", "pass" if has_hook else "warn",
-            "A PreToolUse hook is set in Claude Code." if has_hook else "No PreToolUse hook is set in Claude Code.",
+            "agent.gate", AREA, "A check that runs before each agent action", "low",
+            {"aegis": "pass", "other": "info", "none": "warn"}[gate_state], gate_detail,
             why="A hook can block dangerous actions (wiping disks, deleting backups, sending keys) even when the "
                 "agent has been tricked or approvals are loose.",
             steps=["Add AEGIS's gate to ~/.claude/settings.json under hooks → PreToolUse, matcher `*`, command "
@@ -360,6 +383,28 @@ def check(home=HOME, cwd=None):
                    "Test it: ask the agent to run `rm -rf ~/nonexistent-test` — it should be stopped."],
             verify="`aegis check agent` shows this as OK."))
     return _result(out)
+
+
+def _gate_state(configs):
+    """'aegis' if an AEGIS gate hook covers Bash, 'other' if some other hook does, else 'none'."""
+    state = "none"
+    for c in configs:
+        if c["kind"] != "claude-settings" or not isinstance(c["data"], dict):
+            continue
+        hooks = c["data"].get("hooks")
+        entries = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+        for entry in entries if isinstance(entries, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            matcher = str(entry.get("matcher", "") or "")
+            covers = matcher in ("", "*", ".*") or re.search(r"(?:^|[|(])\s*Bash\s*(?:$|[|)])", matcher)
+            if not covers:
+                continue
+            for h in entry.get("hooks") or []:
+                if isinstance(h, dict) and re.search(r"aegis(?:\.sh)?\b.*\bgate\b.*--hook", str(h.get("command", ""))):
+                    return "aegis"
+                state = "other"
+    return state
 
 
 def _result(findings):
