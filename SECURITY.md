@@ -1,0 +1,23 @@
+# Security policy
+
+## Reporting a problem
+
+Please use GitHub's private vulnerability reporting ("Security" tab → "Report a vulnerability").
+Do not post details, real keys, screenshots of your results or your home-folder paths in a public issue.
+
+Include the AEGIS version (`./aegis.sh --version`), your operating system, a minimal way to
+reproduce the problem, and what you expected.
+
+## In scope
+
+- AEGIS changing anything on a system (it must be read-only), or writing anywhere except `~/.aegis` and a file named with `plan --out`.
+- AEGIS using a proxy or contacting any host other than the one named in `check web` (plus the normal DNS server).
+- AEGIS sending data anywhere other than the one website named in `check web` and the normal DNS server.
+- A key value appearing in AEGIS output, results files or logs (only the location and kind may appear).
+- A check that reports OK when it did not actually check (it must report "could not check").
+- The website check contacting anything other than the named site, or doing anything beyond passive requests.
+
+## Trust boundary
+
+Everything AEGIS reads is data: file contents, website pages, DNS records and command output.
+It never runs it as code or follows instructions found in it.

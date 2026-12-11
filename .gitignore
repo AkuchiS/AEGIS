@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+.aegis/
+plan.md
