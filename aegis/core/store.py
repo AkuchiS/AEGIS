@@ -31,33 +31,65 @@ def _check_dir(fd, where):
 
 
 def _open_folder(create):
-    """Walk down to the results folder one folder at a time, refusing links and folders other people
-    control, and keep the final folder open so everything after happens inside it."""
-    # system links above the folder (like /tmp -> /private/tmp) are resolved once, here; the results
-    # folder's own name is never resolved, so a link there is refused when it is opened
-    real = os.path.join(os.path.realpath(os.path.dirname(home())), os.path.basename(home()))
+    """Follow the results folder's path one piece at a time from /, without trusting the path string:
+    every folder passed through must be yours or root's and not changeable by others (unless sticky),
+    every link followed must be owned by you or root, and the results folder itself must not be a link.
+    The final folder stays open so everything after happens inside it."""
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    me = os.getuid()
     fd = os.open("/", flags)
     try:
         _check_dir(fd, "/")
-        parts = [p for p in real.split(os.sep) if p]
-        path = ""
-        for k, part in enumerate(parts):
-            path += os.sep + part
-            last = k == len(parts) - 1
-            if last and create:
-                try:
-                    os.mkdir(part, 0o700, dir_fd=fd)
-                except FileExistsError:
-                    pass
-            nfd = os.open(part, flags, dir_fd=fd)  # fails on a link swapped in since realpath
+        done, pending, hops = [], [p for p in home().split(os.sep) if p], 0
+        while pending:
+            part = pending.pop(0)
+            if part == ".":
+                continue
+            if part == "..":  # go back up by re-walking the already-checked real folders from /
+                done = done[:-1]
+                os.close(fd)
+                fd = os.open("/", flags)
+                for name in done:
+                    nfd = os.open(name, flags, dir_fd=fd)
+                    os.close(fd)
+                    fd = nfd
+                continue
+            where = os.sep + os.sep.join(done + [part])
+            final = not pending
+            try:
+                st = os.stat(part, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                if not (final and create):
+                    raise
+                os.mkdir(part, 0o700, dir_fd=fd)
+                st = os.stat(part, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISLNK(st.st_mode):
+                if final:
+                    raise OSError("refusing to use %s: it is a symbolic link" % where)
+                if st.st_uid not in (0, me):
+                    raise OSError("refusing to follow %s: a link owned by another user" % where)
+                hops += 1
+                if hops > 40:
+                    raise OSError("refusing to use %s: too many links" % home())
+                target = os.readlink(part, dir_fd=fd)
+                if target.startswith(os.sep):
+                    done = []
+                    os.close(fd)
+                    fd = os.open("/", flags)
+                pending = [p for p in target.split(os.sep) if p] + pending
+                continue
+            nfd = os.open(part, flags, dir_fd=fd)  # fails if it was swapped for a link meanwhile
             os.close(fd)
             fd = nfd
-            st = _check_dir(fd, path) if not last else os.fstat(fd)
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
-            raise OSError("refusing to use %s: not a folder you own" % home())
-        if st.st_mode & 0o077:
-            os.chmod(fd if os.chmod in os.supports_fd else real, 0o700)
+            done.append(part)
+            if final:
+                st = os.fstat(fd)
+                if not stat.S_ISDIR(st.st_mode) or st.st_uid != me:
+                    raise OSError("refusing to use %s: not a folder you own" % home())
+                if st.st_mode & 0o077:
+                    os.chmod(fd if os.chmod in os.supports_fd else where, 0o700)
+            else:
+                _check_dir(fd, where)
         return fd
     except BaseException:
         os.close(fd)

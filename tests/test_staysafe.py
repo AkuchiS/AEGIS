@@ -191,16 +191,38 @@ class TestStaySafe(unittest.TestCase):
             self.assertIn("do not delete yet", t)
         self.assertIn("macOS Recovery", staysafe.hacked_card("Darwin"))
 
-    def test_link_partway_up_is_refused(self):
+    def test_link_inside_folder_others_control_is_refused(self):
+        # AEGIS_HOME = <shared, changeable by anyone>/link/results : the shared folder must stop us
         real = os.path.join(self.tmp.name, "real")
         os.makedirs(os.path.join(real, "results"), 0o700)
-        alias = os.path.join(self.tmp.name, "alias")
-        os.symlink(real, alias)
-        with mock.patch.dict(os.environ, {"AEGIS_HOME": os.path.join(alias, "results")}):
-            # realpath resolves the link once; swapping it after that must not redirect us
-            with mock.patch("os.path.realpath", return_value=os.path.join(alias, "results")):
+        shared = os.path.join(self.tmp.name, "shared")
+        os.mkdir(shared)
+        os.chmod(shared, 0o777)
+        os.symlink(real, os.path.join(shared, "link"))
+        with mock.patch.dict(os.environ, {"AEGIS_HOME": os.path.join(shared, "link", "results")}):
+            with self.assertRaises(OSError):
+                store.save("host", _result("mac"))
+        self.assertEqual(os.listdir(os.path.join(real, "results")), [])
+
+    def test_link_owned_by_someone_else_is_not_followed(self):
+        real = os.path.join(self.tmp.name, "real")
+        os.makedirs(os.path.join(real, "results"), 0o700)
+        link = os.path.join(self.tmp.name, "link")
+        os.symlink(real, link)
+        true_stat = os.stat
+
+        def stat_as_other(path, *a, **k):
+            st = true_stat(path, *a, **k)
+            if path == "link" and not k.get("follow_symlinks", True):
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, os.getuid() + 12345)
+                                      + tuple(st)[5:])
+            return st
+        with mock.patch.dict(os.environ, {"AEGIS_HOME": os.path.join(link, "results")}):
+            with mock.patch("os.stat", side_effect=stat_as_other):
                 with self.assertRaises(OSError):
                     store.save("host", _result("mac"))
+            store.save("host", _result("mac"))  # the same link, owned by you, is fine
+        self.assertIn("host-last.json", os.listdir(os.path.join(real, "results")))
 
     def test_folder_owned_by_someone_else_is_refused(self):
         with mock.patch("os.getuid", return_value=os.getuid() + 12345):
