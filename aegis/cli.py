@@ -7,7 +7,7 @@
   aegis plan [host|web|agent]      step-by-step fix plan from the last check (add --out plan.md to save it)
   aegis watch [host|web|agent]     check again and show what changed since last time
   aegis baseline [host|web|agent]  keep the last check as your starting point; watch compares with it too
-  aegis schedule [host|web|agent]  how to re-check automatically each month (AEGIS installs nothing)
+  aegis schedule [host|agent|web <site>]  how to re-check automatically each month (installs nothing)
   aegis hacked                     what to do, in order, if you think you have been hacked (add --out to save)
   aegis gate "<command>"           would AEGIS let an agent run this? (deny / ask / allow)
   aegis gate --hook                the same, as a Claude Code PreToolUse hook (reads the event on stdin)
@@ -237,7 +237,12 @@ def main(argv):
     if cmd == "schedule":
         from aegis.core import staysafe
         parts = [a for a in args if a in ("host", "web", "agent")] or ["host"]
-        print(staysafe.schedule_text(parts))
+        others = [a for a in args if a not in parts and not a.startswith("--")]
+        try:
+            print(staysafe.schedule_text(parts, site=others[0] if others else None))
+        except ValueError as e:  # includes a refused website target
+            print("Refused: %s" % e)
+            return 2
         return 0
 
     if cmd == "hacked":

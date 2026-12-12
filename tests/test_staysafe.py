@@ -111,6 +111,85 @@ class TestStaySafe(unittest.TestCase):
         with open(out_file) as fh:
             self.assertIn("~/x.env: OpenAI key", fh.read())
 
+    def test_failed_save_keeps_old_starting_point(self):
+        store.save_baseline("host", _result("mac", when="first"))
+        with mock.patch("os.fsync", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                store.save_baseline("host", _result("mac", when="second"))
+        self.assertEqual(store.load("host", "baseline")["when"], "first")
+        leftovers = [n for n in os.listdir(store.home()) if n.endswith(".tmp")]
+        self.assertEqual(leftovers, [])
+
+    def test_refuses_folder_others_can_change(self):
+        shared = os.path.join(self.tmp.name, "shared")
+        os.mkdir(shared)
+        os.chmod(shared, 0o777)
+        with mock.patch.dict(os.environ, {"AEGIS_HOME": os.path.join(shared, "store")}):
+            with self.assertRaises(OSError):
+                store.save("host", _result("mac"))
+
+    def test_refuses_results_folder_that_is_a_link(self):
+        real = os.path.join(self.tmp.name, "elsewhere")
+        os.mkdir(real, 0o700)
+        os.symlink(real, store.home())
+        with self.assertRaises(OSError):
+            store.save("host", _result("mac"))
+        self.assertEqual(os.listdir(real), [])
+
+    def test_load_does_not_follow_planted_link(self):
+        store.save("host", _result("mac"))
+        secret = os.path.join(self.tmp.name, "other.json")
+        with open(secret, "w") as fh:
+            fh.write('{"findings": [], "planted": true}')
+        last = os.path.join(store.home(), "host-last.json")
+        os.unlink(last)
+        os.symlink(secret, last)
+        self.assertIsNone(store.load("host"))
+
+    def test_checks_that_vanish_are_reported(self):
+        hdr = finding("web.csp", "web", "Content rules", "medium", "pass", "Present.")
+        page = unknown("web.page", "web", "Home page", "high", "did not answer", how_to_check="x")
+        d = store.diff(_result("a", hdr), _result("a", page))
+        ids = sorted(f["id"] for f in d["now_unchecked"])
+        self.assertEqual(ids, ["web.csp"])
+        self.assertIn("Not in this check at all", d["now_unchecked"][0]["detail"])
+
+    def test_schedule_web_names_site_and_confirms(self):
+        self.assertIn("Which website?", staysafe.schedule_text(["web"]))
+        text = staysafe.schedule_text(["web"], site="example.com")
+        self.assertIn("watch web https://example.com --i-own-this", text)
+        self.assertIn("you own example.com", text)
+        code, out = _run(["schedule", "web", "10.0.0.0/8"])
+        self.assertEqual(code, 2)
+        self.assertIn("Refused", out)
+
+    def test_schedule_line_is_safe_for_cron(self):
+        odd = os.path.join(self.tmp.name, "AEGIS 100% it's")
+        with mock.patch.dict(os.environ, {"AEGIS_HOME": odd}):
+            line = [l for l in staysafe.schedule_text(["host"]).splitlines() if l.strip().startswith("0 10 1")][0]
+        self.assertNotRegex(line, r"(?<!\\)%")  # every % escaped for cron
+        self.assertIn("mkdir -p -m 700", line)
+        self.assertIn("umask 077;", line)  # the log is owner-only too
+        self.assertRegex(line, r"&& AEGIS_HOME=.+ \S*python\S* -B -m aegis watch host")  # setting reaches Python
+        with mock.patch.dict(os.environ, {"AEGIS_HOME": os.path.join(self.tmp.name, "a\nb")}):
+            with self.assertRaises(ValueError):
+                staysafe.schedule_text(["host"])
+
+    def test_schedule_uses_relative_home_as_absolute(self):
+        with mock.patch.dict(os.environ, {"AEGIS_HOME": "rel/dir"}):
+            self.assertTrue(os.path.isabs(store.home()))
+
+    def test_hacked_card_safe_order(self):
+        for system in ("Darwin", "Linux"):
+            t = staysafe.hacked_card(system)
+            self.assertLess(t.index("IT or security team"), t.index("Cut it off"))
+            self.assertIn("forwarding rules", t)
+            self.assertIn("recovery phone numbers", t)
+            self.assertIn("connected apps", t)
+            self.assertLess(t.index("Check the copy opens"), t.index("Erase") if "Erase" in t else t.index("erase and"))
+            self.assertIn("do not delete yet", t)
+        self.assertIn("macOS Recovery", staysafe.hacked_card("Darwin"))
+
     def test_help_lists_new_commands(self):
         code, out = _run(["--help"])
         for word in ("aegis baseline", "aegis schedule", "aegis hacked"):
