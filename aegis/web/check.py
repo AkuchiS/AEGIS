@@ -453,6 +453,7 @@ def analyse_email(domain, txt, dmarc, mx):
 
 def check(target, attestation):
     scheme, host, port = normalise_target(target)
+    again = "aegis check web %s://%s" % (scheme, authority(host, port))  # the exact command to re-check this site
     findings = []
     is_ip = False
     try:
@@ -485,13 +486,13 @@ def check(target, attestation):
                 "Trusted certificate, %s, expires in %d days." % (t["version"], days),
                 why="An expired certificate shows visitors a big warning and breaks logins.",
                 steps=["Turn on automatic renewal (Let's Encrypt/certbot does this; Cloudflare does it for you)."],
-                verify="Run `aegis check web %s` again: expiry more than 21 days away." % host))
+                verify="Run `%s` again: expiry more than 21 days away." % again))
             if t["version"] in ("TLSv1", "TLSv1.1"):
                 findings.append(finding("web.tlsver", AREA, "Old encryption version", "high", "fail",
                                         "The site still chose %s." % t["version"],
                                         why="These versions have known weaknesses.",
                                         steps=["Set the minimum TLS version to 1.2 (Cloudflare: SSL/TLS → Edge Certificates)."],
-                                        verify="Run the check again."))
+                                        verify="Run `%s` again: the version shown is TLSv1.2 or newer." % again))
         time.sleep(PAUSE)
         page = fetch("https://%s/" % authority(host, port))
     # Plain http: should send visitors to https
@@ -540,16 +541,18 @@ def check(target, attestation):
         findings += analyse_cookies(first_cookies + page["cookies"], https_ok)
         if page.get("body_error"):
             findings.append(unknown("web.page", AREA, "Home page content and forms", "medium", page["body_error"] + ".",
-                                    how_to_check="Open the site in a browser, then run `aegis check web` again."))
+                                    how_to_check="Run `%s` again. Until then, in your browser's developer tools "
+                                                 "(Network tab), see which outside sites the page loads scripts from "
+                                                 "and where its forms send what people type." % again))
         else:
             findings += analyse_page(page["body"], base, host, truncated=page.get("truncated", False))
     elif page and page["status"] is not None:
         findings.append(unknown("web.page", AREA, "Home page", "high",
                                 "the home page answered with status %s, so its content was not checked." % page["status"],
-                                how_to_check="Open the site in a browser; fix the error page, then run `aegis check web` again."))
+                                how_to_check="Open the site in a browser; fix the error page, then run `%s` again." % again))
     elif page:
         findings.append(unknown("web.page", AREA, "Home page", "high", "the site did not answer: %s" % page["error"][:120],
-                                how_to_check="Check the address and that the site is up, then run `aegis check web` again."))
+                                how_to_check="Check the address and that the site is up, then run `%s` again." % again))
 
     time.sleep(PAUSE)
     st = fetch("%s://%s/.well-known/security.txt" % ("https" if https_ok else "http", authority(host, port)))

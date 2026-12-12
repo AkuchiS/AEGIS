@@ -230,7 +230,7 @@ def check(home=HOME, cwd=None):
                        "; ".join("%s: %s" % (c["agent"], c["path"].replace(home, "~", 1)) for c in configs)))
     if problems:
         out.append(unknown("agent.unreadable", AREA, "Agent settings files AEGIS could not read", "low",
-                           "%d file(s), e.g. %s" % (len(problems), problems[0].replace(home, "~", 1)),
+                           "%d file(s): %s" % (len(problems), "; ".join(p.replace(home, "~", 1) for p in problems)),
                            how_to_check="Open the file and check it is valid; AEGIS skips files it cannot parse."))
 
     # 1. keys inside agent settings, and who can read those files
