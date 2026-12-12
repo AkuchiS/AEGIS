@@ -66,18 +66,22 @@ def plan(result):
                 out.append("  - How to check: %s" % f["steps"][0])
         out.append("")
     out += ["## Stay safe afterwards", "",
-            "- Re-run `aegis check` after fixing, then `aegis watch` monthly: it shows new problems and what you fixed.",
+            "- Re-run `aegis check` after fixing. When you are happy, `aegis baseline` saves it as your starting point.",
+            "- Run `aegis watch` monthly: it shows new problems and what you fixed. `aegis schedule` shows how to "
+            "make that happen on its own.",
             "- Keep automatic updates on. Most break-ins use flaws that already have a fix.",
-            "- If you think you have been hacked: disconnect from the internet, change the passwords for email "
-            "and banking from a different device, revoke API keys listed in this report, then re-run AEGIS.", ""]
+            "- If you think you have been hacked: `aegis hacked` prints a one-page card of what to do, in order.", ""]
     return "\n".join(out)
 
 
-def changes(d):
+def changes(d, since="last time"):
     lines = []
-    for label, key in (("New problems", "new_problems"), ("Fixed since last time", "fixed"),
+    for label, key in (("New problems", "new_problems"), ("Fixed since " + since, "fixed"),
+                       ("Could not be checked this time (it could before)", "now_unchecked"),
                        ("Still open", "still_open")):
-        items = d[key]
+        items = d.get(key, [])
+        if key == "now_unchecked" and not items:
+            continue
         lines.append("%s: %d" % (label, len(items)))
         for f in items:
             lines.append("  - %s — %s" % (f["title"], f["detail"]))

@@ -7,6 +7,13 @@
   check it worked. Every "could not check" result says why it matters and how to check by hand.
   A test (`tests/test_guides.py`) keeps it that way for new checks.
 - The fix plan's "Not checked" list shows each item on its own short lines.
+- `aegis baseline` keeps a check as your starting point; `aegis watch` compares with it as well as with
+  last time, says when a check that used to work could not run, and never compares two different sites.
+- `aegis schedule` prints the one line to re-check monthly (with your exact path), and how to remove it.
+  AEGIS does not install it.
+- `aegis hacked` prints a one-page "if you think you have been hacked" card for macOS or Linux, naming
+  keys AEGIS found last time. `--out` saves it.
+- Removed the hint to `aegis watch --help-schedule`, which did not exist.
 ## 0.2.0 — 2026-12-11
 
 - **Agent** part (replaces AEGIS-Guard and AgentProof's autonomy gate):
