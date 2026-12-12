@@ -4,7 +4,8 @@
 and gives you a plan to fix them: most urgent first, with exact steps and a way to check
 each fix worked. Then it helps you keep it that way.
 
-One download. One command. Nothing to install. Nothing leaves your machine.
+One download. One command. Nothing to install. Nothing leaves your machine, except the website check, which
+talks only to the one site you name (details under "What it needs and what it never does").
 
 ```
 ./aegis.sh check                 # look at this computer (read-only)

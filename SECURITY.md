@@ -14,8 +14,10 @@ reproduce the problem, and what you expected.
 
 - AEGIS changing anything on a system (it must be read-only), or writing anywhere except its results folder
   (`~/.aegis` or `AEGIS_HOME`) and a file named with `plan --out` or `hacked --out`. `aegis schedule` only prints.
-- AEGIS using a proxy or contacting any host other than the one named in `check web` (plus the normal DNS server).
-- AEGIS sending data anywhere other than the one website named in `check web` and the normal DNS server.
+- AEGIS using a proxy or contacting any host other than the one named in `check web` / `watch web` (plus the
+  normal DNS server). The only known exception is outside AEGIS's own code: the SSH check runs your SSH server
+  program to read its settings, and that program may look up machine names written in those settings.
+- AEGIS sending data anywhere other than the one website named in `check web` / `watch web` and the normal DNS server.
 - A key value appearing in AEGIS output, results files or logs (only the location and kind may appear).
 - A check that reports OK when it did not actually check (it must report "could not check").
 - `aegis gate` allowing a destructive, sending or secret-reading action, or the hook ever returning "allow".
