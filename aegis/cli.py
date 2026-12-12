@@ -6,6 +6,9 @@
   aegis check agent                check the AI agent setups on this computer (Claude Code, Codex, Cursor…)
   aegis plan [host|web|agent]      step-by-step fix plan from the last check (add --out plan.md to save it)
   aegis watch [host|web|agent]     check again and show what changed since last time
+  aegis baseline [host|web|agent]  keep the last check as your starting point; watch compares with it too
+  aegis schedule [host|web|agent]  how to re-check automatically each month (AEGIS installs nothing)
+  aegis hacked                     what to do, in order, if you think you have been hacked (add --out to save)
   aegis gate "<command>"           would AEGIS let an agent run this? (deny / ask / allow)
   aegis gate --hook                the same, as a Claude Code PreToolUse hook (reads the event on stdin)
   aegis guard [file|-]             screen text for instructions aimed at an AI agent, and for keys
@@ -45,7 +48,8 @@ Permissions
   without it they are marked "not checked", never "pass".
 
 Where it keeps results
-  %s (owner-only). Your last two results, so `aegis watch` can show changes.
+  %s (owner-only). Your last two results and your starting point, so `aegis watch` can
+  show changes.
 
 Remove it
   Delete the AEGIS folder you downloaded, and the results folder above. That's everything.
@@ -201,17 +205,54 @@ def main(argv):
             from aegis import host
             result = host.check(deep=_flag(args, "--deep"))
         before = store.load(part)
+        if not store.same_target(before, result):
+            before = None  # a different site: nothing to compare with
         store.save(part, result)
         if as_json:
             print(json.dumps(result, indent=1))
             return 0
         if cmd == "watch":
             print(report.changes(store.diff(before, result)) if before else
-                  "No earlier result to compare with — saved this one as the starting point.")
-            print("\nTo do this automatically each month, see `aegis watch --help-schedule`."
-                  if "--help-schedule" not in argv else "")
+                  "No earlier result to compare with — saved this one, so next time can be compared.")
+            base = store.load(part, "baseline")
+            if base and store.same_target(base, result):
+                print("\nSince your starting point (%s):" % base.get("when", "?"))
+                print(report.changes(store.diff(base, result), since="your starting point"))
+            print("\nTo do this automatically each month: `aegis schedule`.")
         else:
             print(report.summary(result))
+        return 0
+
+    if cmd == "baseline":
+        part = args.pop(0) if args and args[0] in ("host", "web", "agent") else "host"
+        result = store.load(part)
+        if not result:
+            print("No %s check yet. Run `aegis check%s` first." % (part, " web <site>" if part == "web" else ""))
+            return 2
+        store.save_baseline(part, result)
+        print("Saved the %s check from %s as your starting point. `aegis watch%s` now also shows what changed "
+              "since then." % (part, result.get("when", "?"), "" if part == "host" else " " + part))
+        return 0
+
+    if cmd == "schedule":
+        from aegis.core import staysafe
+        parts = [a for a in args if a in ("host", "web", "agent")] or ["host"]
+        print(staysafe.schedule_text(parts))
+        return 0
+
+    if cmd == "hacked":
+        from aegis.core import staysafe
+        found = []
+        for part in ("host", "agent"):
+            found += (store.load(part) or {}).get("findings", [])
+        text = staysafe.hacked_card(findings=found)
+        out = _opt(args, "--out")
+        if out:
+            with open(out, "w") as fh:
+                fh.write(text + "\n")
+            print("Card saved to %s" % out)
+        else:
+            print(text)
         return 0
 
     if cmd == "plan":

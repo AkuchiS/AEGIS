@@ -10,6 +10,9 @@ One download. One command. Nothing to install. Nothing leaves your machine.
 ./aegis.sh check                 # look at this computer (read-only)
 ./aegis.sh plan                  # step-by-step fix plan, most urgent first
 ./aegis.sh watch                 # check again later: what's new, what you fixed
+./aegis.sh baseline              # keep today's check as your starting point
+./aegis.sh schedule              # how to re-check by itself each month (you add one line)
+./aegis.sh hacked                # one-page card: what to do, in order, if you were hacked
 ./aegis.sh check web example.com # passive check of ONE website you own
 ./aegis.sh check agent           # check the AI agent setups on this computer
 ./aegis.sh gate "rm -rf ~/old"   # would AEGIS let an AI agent run this?
@@ -22,7 +25,7 @@ One download. One command. Nothing to install. Nothing leaves your machine.
 |---|---|
 | **1. Find** | A clear list: **FIX** (a real problem), **LOOK** (may be intended), **OK**, and **??** (could not check). AEGIS never shows something it couldn't check as OK |
 | **2. Plan** | `aegis plan` writes a fix list in order of urgency (*Fix today / this week / this month*), with why it matters, the steps for your system, and a "check it worked" command |
-| **3. Stay safe** | `aegis watch` compares against last time and shows new problems and what you fixed. Run it monthly |
+| **3. Stay safe** | `aegis watch` shows new problems, what you fixed, and checks that could not run this time. It compares with last time and with your starting point (`aegis baseline`). `aegis schedule` shows the one line that makes it run monthly; AEGIS installs nothing itself. `aegis hacked` is a one-page card for a bad day |
 
 AEGIS never changes your system. A guided "apply this fix for me, with undo" mode is planned. It will always show the change first, ask before each one, back up first, and offer undo.
 
