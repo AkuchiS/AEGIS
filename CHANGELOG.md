@@ -1,7 +1,7 @@
 # Changelog
 
 
-## Unreleased
+## 0.3.0 — 13 Dec 2026
 
 - Every result that needs action now says why it matters, how to fix it step by step, and how to
   check it worked. Every "could not check" result says why it matters and how to check by hand.
