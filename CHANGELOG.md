@@ -1,5 +1,12 @@
 # Changelog
 
+
+## Unreleased
+
+- Every result that needs action now says why it matters, how to fix it step by step, and how to
+  check it worked. Every "could not check" result says why it matters and how to check by hand.
+  A test (`tests/test_guides.py`) keeps it that way for new checks.
+- The fix plan's "Not checked" list shows each item on its own short lines.
 ## 0.2.0 — 2026-12-11
 
 - **Agent** part (replaces AEGIS-Guard and AgentProof's autonomy gate):

@@ -539,14 +539,17 @@ def check(target, attestation):
         findings += analyse_headers(page["headers"], https_ok)
         findings += analyse_cookies(first_cookies + page["cookies"], https_ok)
         if page.get("body_error"):
-            findings.append(unknown("web.page", AREA, "Home page content and forms", "medium", page["body_error"] + "."))
+            findings.append(unknown("web.page", AREA, "Home page content and forms", "medium", page["body_error"] + ".",
+                                    how_to_check="Open the site in a browser, then run `aegis check web` again."))
         else:
             findings += analyse_page(page["body"], base, host, truncated=page.get("truncated", False))
     elif page and page["status"] is not None:
         findings.append(unknown("web.page", AREA, "Home page", "high",
-                                "the home page answered with status %s, so its content was not checked." % page["status"]))
+                                "the home page answered with status %s, so its content was not checked." % page["status"],
+                                how_to_check="Open the site in a browser; fix the error page, then run `aegis check web` again."))
     elif page:
-        findings.append(unknown("web.page", AREA, "Home page", "high", "the site did not answer: %s" % page["error"][:120]))
+        findings.append(unknown("web.page", AREA, "Home page", "high", "the site did not answer: %s" % page["error"][:120],
+                                how_to_check="Check the address and that the site is up, then run `aegis check web` again."))
 
     time.sleep(PAUSE)
     st = fetch("%s://%s/.well-known/security.txt" % ("https" if https_ok else "http", authority(host, port)))
@@ -554,7 +557,8 @@ def check(target, attestation):
                 "Generator and format: https://securitytxt.org"]
     if st["status"] is None or st.get("body_error"):
         findings.append(unknown("web.securitytxt", AREA, "How to report a security problem to you (security.txt)", "low",
-                                "the request failed (%s)." % (st["error"] or st.get("body_error"))[:80]))
+                                "the request failed (%s)." % (st["error"] or st.get("body_error"))[:80],
+                                how_to_check="Open https://%s/.well-known/security.txt in a browser." % authority(host, port)))
     else:
         has_st = st["status"] == 200 and "contact:" in st["body"].lower()
         findings.append(finding(

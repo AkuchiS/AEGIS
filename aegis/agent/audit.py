@@ -264,7 +264,10 @@ def check(home=HOME, cwd=None):
         out.append(finding("agent.keys", AREA, "Keys saved inside agent settings", "medium",
                            "unknown" if problems else "pass",
                            "No keys found in %d agent settings file(s)." % len(configs) + (
-                               " %d more could not be read." % len(problems) if problems else "")))
+                               " %d more could not be read." % len(problems) if problems else ""),
+                           steps=["Open each file listed under 'Agent settings files AEGIS could not read' and look for "
+                                  "lines holding a key or token."] if problems else [],
+                           verify="`aegis check agent` no longer lists unreadable files." if problems else ""))
 
     # 2. approvals switched off, and very broad always-allow rules
     bypass, broad = [], []
