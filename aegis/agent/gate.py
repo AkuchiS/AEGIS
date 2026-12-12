@@ -389,7 +389,9 @@ def check_command(command):
             best = _worst(best, (ASK, "reads saved passwords or keys"))
             continue
         if first in ("jq", "yq") and any(re.search(r"\bload(?:_\w+)?\s*\(|\b(?:import|include)\b|--(?:raw|slurp)file|"
-                                                  r"--from-file|-L\b|\bfrom_file\b", w) for w in rest):
+                                                  r"--from-file|\bfrom_file\b", w) or
+                                       (w.startswith("-") and not w.startswith("--") and re.search(r"[fL]", w[1:]))
+                                       for w in rest):
             best = _worst(best, (ASK, "%s loading another file or module" % first))
             continue
         if (first in ("jq", "yq") and any(re.search(r"\$ENV|\benv\b|\bstrenv\b|\$__prog|input_filename|\$__loc__", w)
