@@ -1,7 +1,7 @@
 """AEGIS — one command for prevention-first security checks on systems you own.
 
   aegis check                      check this computer (read-only)
-  aegis check --deep               also search the whole home folder for stray keys (slower)
+  aegis check --deep               search much more of your home folder for stray keys (up to 30 minutes)
   aegis check web <site>           passive check of ONE website you own or may test
   aegis check agent                check the AI agent setups on this computer (Claude Code, Codex, Cursor…)
   aegis plan [host|web|agent]      step-by-step fix plan from the last check (add --out plan.md to save it)
@@ -18,8 +18,11 @@
 
 Add --json to `check` for machine-readable output.
 Exit codes: gate 0 allow, 1 ask, 2 deny; guard 0 allow, 1 flag, 2 quarantine (or keys found).
-Nothing is changed on your system and nothing is sent anywhere, except the website check,
-which only contacts the one site you name (and your usual DNS server).
+AEGIS changes none of your settings or files. It writes only its own results folder (see
+`aegis about`) and a file you name with --out. Nothing is sent anywhere, except by the website
+checks (check web, watch web), which contact only the one site you name (and your usual DNS server).
+The SSH check asks your own SSH server program for its settings; if those name other machines,
+your computer may look the names up, as it does whenever SSH starts.
 """
 import json
 import sys
@@ -40,8 +43,13 @@ What it reads
   one encrypted connection to read the certificate, and the domain's public email (DNS) records.
 
 What it never does
-  Change settings or files. Send your data anywhere. Log in to websites, submit forms,
-  guess hidden paths or send attack payloads. Check a website you haven't confirmed is yours.
+  Change your settings or your files. Send your data anywhere: only `check web` / `watch web` go on the
+  network, to the one site you name. (The SSH check asks your own SSH server program for its settings;
+  if those name other machines, your computer may look the names up, as it does when SSH starts.) Log in to websites, submit forms, guess hidden paths or send attack
+  payloads. Check a website you haven't confirmed is yours. Install a schedule or a hook by itself.
+
+What it writes
+  Its own results folder (below), and a file only if you name one with `plan --out` or `hacked --out`.
 
 Permissions
   Runs as you. A few Linux items (firewall rules, sudo rules) need `sudo` to be read;
@@ -52,7 +60,9 @@ Where it keeps results
   show changes.
 
 Remove it
-  Delete the AEGIS folder you downloaded, and the results folder above. That's everything.
+  Delete the AEGIS folder you downloaded and the results folder above. If you added them: the AEGIS line
+  in `crontab -e`, the AEGIS hook in your Claude Code settings, and any files you saved with --out.
+  That's everything.
 
 Licence: MIT. Report a security problem: see SECURITY.md.
 """
@@ -217,7 +227,10 @@ def main(argv):
         before = store.load(part)
         if not store.same_target(before, result):
             before = None  # a different site: nothing to compare with
-        store.save(part, result)
+        try:
+            store.save(part, result)
+        except OSError as e:
+            print("Note: this result was not saved (%s), so `plan` and `watch` cannot use it.\n" % e)
         if as_json:
             print(json.dumps(result, indent=1))
             return 0

@@ -469,7 +469,8 @@ def home_findings(home, os_name, deep=False):
     if scan["partial"]:
         out.append(unknown("files.partial", AREA, "Part of your home folder was not searched", "low",
                            scan["partial"] + ".",
-                           how_to_check="Run `aegis check --deep` to search everything (slower)."))
+                           how_to_check="Run `aegis check --deep` to search much more of it (up to 30 minutes). "
+                                        "App libraries, caches, media folders and other drives are always skipped."))
     if scan["world_writable"]:
         out.append(finding(
             "files.worldwrite", AREA, "Files any user or program can change", "medium", "warn",
