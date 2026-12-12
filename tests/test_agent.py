@@ -353,7 +353,9 @@ class TestReadOnlyOptions(unittest.TestCase):
         "git grep -Osh . -- scripts/setup.sh", "git grep -O/bin/echo x -- README.md", "git log --out=x.txt",
         "git diff --ext", "cat </proc/self/environ", "cat </etc/shadow", "git show HEAD:.env", "git show HEAD:.npmrc",
         "git show main:config/.env", "printf hello | uniq - output.txt", "printf 6869 | xxd -r -p - out.bin",
-        "base64 --input=.env", "base64 -i.env", "git grep -nOsh . -- scripts/setup.sh",
+        "base64 --input=.env", "base64 -i.env",
+        "yq 'load(\"secrets.yaml\")' config.yaml", "jq -n 'import \"m\" as m; m::x'", "jq --rawfile s a.txt -n '$s'",
+        "base64 -di.env", "echo hi > /dev/null.log", "git grep -nOsh . -- scripts/setup.sh",
     ]
     PLAIN = [
         "sort -n f", "sort -k2 -t, f", "tree -L 2", "fd -e py", "fd -H -t f x", "file -b x", "less -R README.md",
@@ -366,7 +368,7 @@ class TestReadOnlyOptions(unittest.TestCase):
         "ps aux", "ps -ef", "git branch -a", "git tag --list 'v*'", "git config --get user.name",
         "git config --list", "git stash list", "git reflog", "git remote -v", "git worktree list",
         "git -C sub status", "git --no-pager diff", "git grep -n foo", "git show HEAD:README.md",
-        "git log --oneline -5", "jq '.name' package.json", "git log -3", "LC_ALL=C sort f", "TZ=UTC date", "lsof -r5 -nP", "ag -A 3 x .", "file --extension x", "fd --extension py", "diff --context=3 a b",
+        "git log --oneline -5", "echo hi > /dev/null", "jq '.name' package.json", "git log -3", "LC_ALL=C sort f", "TZ=UTC date", "lsof -r5 -nP", "ag -A 3 x .", "file --extension x", "fd --extension py", "diff --context=3 a b",
     ]
 
     def test_risky_options_ask(self):

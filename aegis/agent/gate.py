@@ -82,7 +82,7 @@ _ASK = [
     (r"\b(?:stripe|paypal|wise)\b|\bpayments?\b|\brefunds?\b|\bpayouts?\b|\bcharge\b", "involves money"),
     (r"\b(?:eval|exec|source)\b|\bpython3?\s+-c\b|\bnode\s+-e\b|\bperl\s+-e\b|\bruby\s+-e\b|\bosascript\b|\b(?:ba|z)?sh\s+-c\b",
      "runs code the gate cannot see into"),
-    (r"(?:^|[^<>&])>{1,2}\s*(?!/dev/null|&)[^\s]", "writes to a file"),
+    (r"(?:^|[^<>&])>{1,2}\s*(?!/dev/null(?:\s|$)|&)[^\s]", "writes to a file"),
     (r"\b(?:mv|cp|ln|tee|truncate|touch|mkdir|install)\b|\bsed\s+-i|\bperl\s+-[a-z]*i", "creates or changes files"),
     (r"\$\(|`", "contains a command inside a command"),
     (r"\bsystem\s*\(|\|\s*getline|\bprint\s*>", "awk or similar running other commands or writing files"),
@@ -383,9 +383,14 @@ def check_command(command):
             if "=" in w:
                 yield w.split("=", 1)[1]  # --input=.env
             if w.startswith("-") and not w.startswith("--") and len(w) > 2:
-                yield w[2:]  # -i.env
+                for k in range(2, len(w)):  # -i.env, -di.env: any letter in a cluster may take the rest as a value
+                    yield w[k:]
         if any(_SECRET_WORD.search(p) for w in rest for p in _paths(w)) or any(_SECRET_VAR.search(w) for w in words):
             best = _worst(best, (ASK, "reads saved passwords or keys"))
+            continue
+        if first in ("jq", "yq") and any(re.search(r"\bload(?:_\w+)?\s*\(|\b(?:import|include)\b|--(?:raw|slurp)file|"
+                                                  r"--from-file|-L\b|\bfrom_file\b", w) for w in rest):
+            best = _worst(best, (ASK, "%s loading another file or module" % first))
             continue
         if (first in ("jq", "yq") and any(re.search(r"\$ENV|\benv\b|\bstrenv\b|\$__prog|input_filename|\$__loc__", w)
                                           for w in rest)) or \
