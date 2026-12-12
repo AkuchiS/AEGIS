@@ -296,7 +296,7 @@ def _git_problem(args):
     opts = [w for w in rest if w.startswith("-")]
     pos = [w for w in rest if not w.startswith("-")]
     risky_long = ("--output", "--output-directory", "--ext-diff", "--textconv", "--exec", "--exec-path",
-                  "--upload-pack", "--receive-pack", "--edit", "--edit-description", "--open-files-in-pager")
+                  "--upload-pack", "--receive-pack", "--edit", "--edit-description", "--open-files-in-pager", "--filters")
     for w in rest:
         name = w.split("=", 1)[0]
         # git accepts any unambiguous start of a long option (--out = --output), so match both ways

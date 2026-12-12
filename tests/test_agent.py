@@ -356,7 +356,7 @@ class TestReadOnlyOptions(unittest.TestCase):
         "base64 --input=.env", "base64 -i.env",
         "yq 'load(\"secrets.yaml\")' config.yaml", "jq -n 'import \"m\" as m; m::x'", "jq --rawfile s a.txt -n '$s'",
         "base64 -di.env", "echo hi > /dev/null.log",
-        "jq -f filter.jq data.json", "jq -nf filter.jq", "printf env | jq -nf /dev/stdin", "jq -L lib '.' x", "git grep -nOsh . -- scripts/setup.sh",
+        "jq -f filter.jq data.json", "jq -nf filter.jq", "printf env | jq -nf /dev/stdin", "jq -L lib '.' x", "git cat-file --filters HEAD:README.md", "git grep -nOsh . -- scripts/setup.sh",
     ]
     PLAIN = [
         "sort -n f", "sort -k2 -t, f", "tree -L 2", "fd -e py", "fd -H -t f x", "file -b x", "less -R README.md",
