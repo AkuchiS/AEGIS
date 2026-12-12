@@ -123,7 +123,9 @@ That is everything. AEGIS puts nothing anywhere else.
 - **macOS privacy prompts.** Folders such as Documents and Desktop may be shown as "not checked" unless you give
   your terminal Full Disk Access. That is optional; without it those folders are reported, never passed.
 - **Website check.** It contacts only the site you name, plus your normal DNS server. It makes about four ordinary requests, one second apart, with the name `AEGIS-Web` so the site owner can see them.
-- **Keys and passwords.** It looks for key *shapes* in text files in your home folder and reports **where and what kind**, never the key itself. It skips app libraries, caches and media folders, and stops after about 25 seconds. `--deep` also searches the folders it normally skips and has no time limit (it still skips very large files).
+- **Keys and passwords.** It looks for key *shapes* in text files in your home folder and reports **where and what kind**, never the key itself. It skips app libraries, caches and media folders, and stops after about 25 seconds. `--deep` searches much more of your home folder (no file-count cap, deeper folders, up to 30 minutes), but it
+still skips the same app libraries, caches and media folders, other drives, and very large files. Anything left
+out is listed as "not checked".
 - **Websites you own only.** It asks you to confirm you own the site or have written permission. It refuses lists of sites, wildcards and address ranges. It never logs in, submits forms, guesses hidden paths or sends attack payloads.
 
 ## Honest limits
