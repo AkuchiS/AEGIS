@@ -90,7 +90,9 @@ Detection is best-effort; limiting what an agent may *do* is the control that ho
 tested on the latest macOS (its own Python and Python 3.12) and the latest Ubuntu (Python 3.10 and 3.12).
 **Not yet:** Windows. On Windows AEGIS says so and checks nothing, rather than pretending.
 
-Nothing to install: no packages, no `pip`, no administrator rights.
+Nothing to install: no packages, no `pip`, no administrator rights. You need `git` to download it (or use
+GitHub's green **Code → Download ZIP** button instead). On a new Mac, the first `python3` or `git` may ask to
+install Apple's free Command Line Tools; say yes.
 
 ```
 git clone https://github.com/AkuchiS/AEGIS
@@ -104,6 +106,7 @@ cd AEGIS
 2. Delete `~/.aegis` (your results; or the folder you set in `AEGIS_HOME`).
 3. Only if you set them up: delete the AEGIS line from `crontab -e` (from `aegis schedule`), and the AEGIS
    hook from your Claude Code settings (from `aegis gate --hook`).
+4. Only if you made them: delete any plan or card files you saved with `plan --out` or `hacked --out`.
 
 That is everything. AEGIS puts nothing anywhere else.
 
@@ -111,12 +114,16 @@ That is everything. AEGIS puts nothing anywhere else.
 
 - **Runs as you.** It never asks for your password. A few Linux items (firewall rules, sudo rules) can only be read with `sudo`; without it they show as **??**, not OK.
 - **Reads, never writes.** The only exceptions: its own results in `~/.aegis`, and a file you name with `plan --out` or `hacked --out`.
-- **Never sends your data anywhere.** Every command except `check web` makes no network connection at all. A test
-  (`tests/test_sends_nothing.py`) runs them with the network blocked and fails if any of them tries.
+- **Never sends your data anywhere.** Only `check web` and `watch web` go on the network, and only to the one
+  site you name (plus your normal DNS server). Every other command makes no network connection of its own.
+  One honest edge: the SSH check asks your own SSH server program for its settings, and if those settings name
+  other machines by name, your computer may look those names up (DNS), as it does whenever SSH starts.
+  A test (`tests/test_sends_nothing.py`) blocks Python's network calls while every other command runs, and
+  checks every program AEGIS starts against an exact list of commands that only read local settings.
 - **macOS privacy prompts.** Folders such as Documents and Desktop may be shown as "not checked" unless you give
   your terminal Full Disk Access. That is optional; without it those folders are reported, never passed.
 - **Website check.** It contacts only the site you name, plus your normal DNS server. It makes about four ordinary requests, one second apart, with the name `AEGIS-Web` so the site owner can see them.
-- **Keys and passwords.** It looks for key *shapes* in text files in your home folder and reports **where and what kind**, never the key itself. It skips app libraries, caches and media folders, and stops after about 25 seconds. `--deep` searches everything.
+- **Keys and passwords.** It looks for key *shapes* in text files in your home folder and reports **where and what kind**, never the key itself. It skips app libraries, caches and media folders, and stops after about 25 seconds. `--deep` also searches the folders it normally skips and has no time limit (it still skips very large files).
 - **Websites you own only.** It asks you to confirm you own the site or have written permission. It refuses lists of sites, wildcards and address ranges. It never logs in, submits forms, guesses hidden paths or sends attack payloads.
 
 ## Honest limits

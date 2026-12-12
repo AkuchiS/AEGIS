@@ -3,7 +3,6 @@ can say what changed.
 
 Stored in ~/.aegis (or $AEGIS_HOME), owner-only. Delete that folder to remove every trace.
 """
-import fcntl
 import json
 import os
 import secrets
@@ -35,6 +34,8 @@ def _open_folder(create):
     every folder passed through must be yours or root's and not changeable by others (unless sticky),
     every link followed must be owned by you or root, and the results folder itself must not be a link.
     The final folder stays open so everything after happens inside it."""
+    if not hasattr(os, "getuid") or os.open not in os.supports_dir_fd:
+        raise OSError("saving results is not supported on this system yet")
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     me = os.getuid()
     fd = os.open("/", flags)
@@ -129,6 +130,7 @@ def _write(dfd, name, result):
 
 
 def _locked(dfd):
+    import fcntl  # only here, so systems without it (Windows) still get AEGIS's "not supported" message
     fd = os.open(".lock", os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=dfd)
     fcntl.flock(fd, fcntl.LOCK_EX)
     return fd

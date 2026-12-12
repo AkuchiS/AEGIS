@@ -16,8 +16,12 @@
 - Removed the hint to `aegis watch --help-schedule`, which did not exist.
 - README: supported systems, full removal steps (results folder, schedule line, agent hook), macOS
   privacy prompts. SECURITY.md: a way to ask for a private contact, and the complete write boundary.
-- New test `tests/test_sends_nothing.py`: every command except `check web` runs with the network blocked,
-  and every program AEGIS starts is on a local-only list.
+- New test `tests/test_sends_nothing.py`: Python's network calls are blocked while every command except the
+  website check runs; every program the computer and agent checks start is recorded and must match an exact
+  list of local-only commands; nothing else in AEGIS may start programs.
+- README states the one network edge honestly (the SSH check's own name lookups) and that `watch web` also
+  contacts your site. `aegis about` now matches the README (what it writes, full removal).
+- On Windows AEGIS now says "not supported" and does not crash when saving.
 ## 0.2.0 — 2026-12-11
 
 - **Agent** part (replaces AEGIS-Guard and AgentProof's autonomy gate):

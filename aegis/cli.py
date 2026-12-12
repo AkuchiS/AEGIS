@@ -40,8 +40,12 @@ What it reads
   one encrypted connection to read the certificate, and the domain's public email (DNS) records.
 
 What it never does
-  Change settings or files. Send your data anywhere. Log in to websites, submit forms,
-  guess hidden paths or send attack payloads. Check a website you haven't confirmed is yours.
+  Change your settings or your files. Send your data anywhere: only `check web` / `watch web` go on the
+  network, to the one site you name. Log in to websites, submit forms, guess hidden paths or send attack
+  payloads. Check a website you haven't confirmed is yours. Install a schedule or a hook by itself.
+
+What it writes
+  Its own results folder (below), and a file only if you name one with `plan --out` or `hacked --out`.
 
 Permissions
   Runs as you. A few Linux items (firewall rules, sudo rules) need `sudo` to be read;
@@ -52,7 +56,9 @@ Where it keeps results
   show changes.
 
 Remove it
-  Delete the AEGIS folder you downloaded, and the results folder above. That's everything.
+  Delete the AEGIS folder you downloaded and the results folder above. If you added them: the AEGIS line
+  in `crontab -e`, the AEGIS hook in your Claude Code settings, and any files you saved with --out.
+  That's everything.
 
 Licence: MIT. Report a security problem: see SECURITY.md.
 """
@@ -217,7 +223,10 @@ def main(argv):
         before = store.load(part)
         if not store.same_target(before, result):
             before = None  # a different site: nothing to compare with
-        store.save(part, result)
+        try:
+            store.save(part, result)
+        except OSError as e:
+            print("Note: this result was not saved (%s), so `plan` and `watch` cannot use it.\n" % e)
         if as_json:
             print(json.dumps(result, indent=1))
             return 0
