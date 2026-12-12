@@ -3,12 +3,18 @@
   aegis check                      check this computer (read-only)
   aegis check --deep               also search the whole home folder for stray keys (slower)
   aegis check web <site>           passive check of ONE website you own or may test
-  aegis plan [host|web]            step-by-step fix plan from the last check (add --out plan.md to save it)
-  aegis watch [host|web]           check again and show what changed since last time
+  aegis check agent                check the AI agent setups on this computer (Claude Code, Codex, Cursor…)
+  aegis plan [host|web|agent]      step-by-step fix plan from the last check (add --out plan.md to save it)
+  aegis watch [host|web|agent]     check again and show what changed since last time
+  aegis gate "<command>"           would AEGIS let an agent run this? (deny / ask / allow)
+  aegis gate --hook                the same, as a Claude Code PreToolUse hook (reads the event on stdin)
+  aegis guard [file|-]             screen text for instructions aimed at an AI agent, and for keys
+  aegis guard --fence LABEL [file] wrap untrusted text so an agent treats it as data
   aegis about                      what AEGIS reads, what it never does, how to remove it
   aegis --version
 
 Add --json to `check` for machine-readable output.
+Exit codes: gate 0 allow, 1 ask, 2 deny; guard 0 allow, 1 flag, 2 quarantine (or keys found).
 Nothing is changed on your system and nothing is sent anywhere, except the website check,
 which only contacts the one site you name (and your usual DNS server).
 """
@@ -17,7 +23,7 @@ import sys
 import time
 
 from aegis import __version__
-from aegis.core import report, store
+from aegis.core import report, secrets, store
 
 ABOUT = """AEGIS %s
 
@@ -25,6 +31,8 @@ What it reads
   Computer check: system settings (firewall, disk encryption, updates, SSH, sharing),
   the list of open network ports, file permissions, and text files in your home folder
   to spot API keys and passwords left in the open. It reports WHERE and WHAT KIND, never the key.
+  Agent check: the settings files of AI agents (Claude Code, Codex, Cursor and others). Keys found
+  in them are reported by place and kind only.
   Website check: the site's home page, its plain-http address, /.well-known/security.txt,
   one encrypted connection to read the certificate, and the domain's public email (DNS) records.
 
@@ -90,6 +98,69 @@ def _run_web(site, args):
     return web.check(site, att)
 
 
+def _gate(args):
+    from aegis.agent import gate
+    if _flag(args, "--hook"):
+        try:
+            event = json.loads(sys.stdin.read(5_000_000) or "null")
+        except ValueError:
+            event = None
+        if not isinstance(event, dict):  # can't read the event: ask, never wave it through
+            resp = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                           "permissionDecisionReason": "AEGIS gate could not read this action"}}
+        else:
+            resp = gate.hook_response(event)
+        if resp:
+            print(json.dumps(resp))
+        return 0
+    if args and args[0] == "--":
+        args.pop(0)
+    command = " ".join(args) if args else ("" if sys.stdin.isatty() else sys.stdin.read(1_000_000))
+    if not command.strip():
+        print('Which command? e.g. `aegis gate "rm -rf ~/old"`')
+        return 2
+    decision, reason = gate.check_command(command)
+    print("%s — %s" % (decision.upper(), reason))
+    return {"allow": 0, "ask": 1, "deny": 2}[decision]
+
+
+def _guard(args, as_json):
+    from aegis.agent import guard
+    label = _opt(args, "--fence")
+    src = args[0] if args else "-"
+    if src == "-":
+        text = sys.stdin.read(guard.MAX_TEXT)
+    else:
+        try:
+            with open(src, "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read(guard.MAX_TEXT)
+        except OSError as e:
+            print("Could not read %s: %s" % (src, e.strerror))
+            return 2
+    if label:
+        clean, n = secrets.redact(text)
+        print(guard.fence(clean, label))
+        if n:
+            print("AEGIS: %d key(s) in the text were replaced with a marker before fencing." % n, file=sys.stderr)
+        return 0
+    r = guard.scan_text(text)
+    keys = guard.scan_output(text)
+    r["keys"] = [{"kind": k, "label": lab} for k, lab in keys]
+    if as_json:
+        print(json.dumps(r, indent=1))
+    else:
+        print({"allow": "OK — nothing aimed at an AI agent found.",
+               "flag": "LOOK — this text may contain instructions aimed at an AI agent.",
+               "quarantine": "STOP — this text tries to give an AI agent instructions. Don't pass it on as-is."}[r["action"]])
+        for m in r["matches"]:
+            print("  • %s%s: %s" % (m["desc"], " (hidden in code)" if m["in_code"] else "", m["snippet"]))
+        for k in r["keys"]:
+            print("  • Contains a key: %s (value not shown)" % k["label"])
+    if r["action"] == "quarantine" or keys:
+        return 2
+    return 1 if r["action"] == "flag" else 0
+
+
 def main(argv):
     args = list(argv)
     if not args or args[0] in ("-h", "--help", "help"):
@@ -105,8 +176,13 @@ def main(argv):
         print(ABOUT % (__version__, store.home()))
         return 0
 
+    if cmd == "gate":
+        return _gate(args)
+    if cmd == "guard":
+        return _guard(args, as_json)
+
     if cmd in ("check", "watch"):
-        part = args.pop(0) if args and args[0] in ("host", "web") else "host"
+        part = args.pop(0) if args and args[0] in ("host", "web", "agent") else "host"
         if part == "web":
             site = args.pop(0) if args and not args[0].startswith("--") else None
             if not site and cmd == "watch":
@@ -118,6 +194,9 @@ def main(argv):
             result = _run_web(site, args)
             if result is None:
                 return 2
+        elif part == "agent":
+            from aegis.agent import audit
+            result = audit.check()
         else:
             from aegis import host
             result = host.check(deep=_flag(args, "--deep"))
@@ -136,7 +215,7 @@ def main(argv):
         return 0
 
     if cmd == "plan":
-        part = args.pop(0) if args and args[0] in ("host", "web") else "host"
+        part = args.pop(0) if args and args[0] in ("host", "web", "agent") else "host"
         result = store.load(part)
         if not result:
             print("No %s check yet. Run `aegis check%s` first." % (part, " web <site>" if part == "web" else ""))

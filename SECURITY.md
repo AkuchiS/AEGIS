@@ -15,6 +15,8 @@ reproduce the problem, and what you expected.
 - AEGIS sending data anywhere other than the one website named in `check web` and the normal DNS server.
 - A key value appearing in AEGIS output, results files or logs (only the location and kind may appear).
 - A check that reports OK when it did not actually check (it must report "could not check").
+- `aegis gate` allowing a destructive, sending or secret-reading action, or the hook ever returning "allow".
+- `aegis guard` printing a key value.
 - The website check contacting anything other than the named site, or doing anything beyond passive requests.
 
 ## Trust boundary

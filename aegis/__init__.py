@@ -1,5 +1,5 @@
 """AEGIS — prevention-first security checks you run on your own systems."""
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 import sys as _sys
 
