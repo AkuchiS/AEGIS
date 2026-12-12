@@ -18,8 +18,11 @@
 
 Add --json to `check` for machine-readable output.
 Exit codes: gate 0 allow, 1 ask, 2 deny; guard 0 allow, 1 flag, 2 quarantine (or keys found).
-Nothing is changed on your system and nothing is sent anywhere, except the website checks
-(check web, watch web), which only contact the one site you name (and your usual DNS server).
+AEGIS changes none of your settings or files. It writes only its own results folder (see
+`aegis about`) and a file you name with --out. Nothing is sent anywhere, except by the website
+checks (check web, watch web), which contact only the one site you name (and your usual DNS server).
+The SSH check asks your own SSH server program for its settings; if those name other machines,
+your computer may look the names up, as it does whenever SSH starts.
 """
 import json
 import sys
