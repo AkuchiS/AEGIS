@@ -19,36 +19,61 @@ def _name(kind, which):
     return "%s-%s.json" % (kind, which)
 
 
-def _safe_parents(d):
-    """Refuse a results folder inside a folder other people can change (they could swap it out)."""
-    parent = os.path.dirname(os.path.realpath(d))
-    while True:
-        st = os.stat(parent)
-        if st.st_mode & 0o022 and not st.st_mode & stat.S_ISVTX:
-            raise OSError("refusing to use %s: %s can be changed by other users" % (d, parent))
-        up = os.path.dirname(parent)
-        if up == parent:
-            return
-        parent = up
+def _check_dir(fd, where):
+    st = os.fstat(fd)
+    if not stat.S_ISDIR(st.st_mode):
+        raise OSError("refusing to use %s: not a folder" % where)
+    if st.st_uid not in (0, os.getuid()):
+        raise OSError("refusing to use %s: owned by another user" % where)
+    if st.st_mode & 0o022 and not st.st_mode & stat.S_ISVTX:
+        raise OSError("refusing to use %s: other users can change it" % where)
+    return st
 
 
 def _open_folder(create):
-    """Open the results folder once and do everything through that handle, so it can't be swapped mid-way."""
-    d = home()
-    if create:
-        try:
-            os.mkdir(d, 0o700)
-        except FileExistsError:
-            pass
-    _safe_parents(d)
-    fd = os.open(d, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
-    st = os.fstat(fd)
-    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+    """Walk down to the results folder one folder at a time, refusing links and folders other people
+    control, and keep the final folder open so everything after happens inside it."""
+    # system links above the folder (like /tmp -> /private/tmp) are resolved once, here; the results
+    # folder's own name is never resolved, so a link there is refused when it is opened
+    real = os.path.join(os.path.realpath(os.path.dirname(home())), os.path.basename(home()))
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open("/", flags)
+    try:
+        _check_dir(fd, "/")
+        parts = [p for p in real.split(os.sep) if p]
+        path = ""
+        for k, part in enumerate(parts):
+            path += os.sep + part
+            last = k == len(parts) - 1
+            if last and create:
+                try:
+                    os.mkdir(part, 0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            nfd = os.open(part, flags, dir_fd=fd)  # fails on a link swapped in since realpath
+            os.close(fd)
+            fd = nfd
+            st = _check_dir(fd, path) if not last else os.fstat(fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+            raise OSError("refusing to use %s: not a folder you own" % home())
+        if st.st_mode & 0o077:
+            os.chmod(fd if os.chmod in os.supports_fd else real, 0o700)
+        return fd
+    except BaseException:
         os.close(fd)
-        raise OSError("refusing to use %s: not a folder you own" % d)
-    if st.st_mode & 0o077:
-        os.chmod(fd if os.chmod in os.supports_fd else d, 0o700)
-    return fd
+        raise
+
+
+def append_log(text):
+    """Add text to watch.log in the results folder (owner-only, never through a link)."""
+    dfd = _open_folder(create=True)
+    try:
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open("watch.log", flags, 0o600, dir_fd=dfd)
+        with os.fdopen(fd, "a") as fh:
+            fh.write(text)
+    finally:
+        os.close(dfd)
 
 
 def _write(dfd, name, result):

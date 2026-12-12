@@ -185,6 +185,16 @@ def main(argv):
     if cmd == "guard":
         return _guard(args, as_json)
 
+    if cmd == "watch" and _flag(args, "--log"):  # scheduled run: write to watch.log, not the screen
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = main(["watch"] + args)
+        store.append_log("\n==== %s · aegis watch %s\n%s" % (time.strftime("%Y-%m-%d %H:%M"), " ".join(args),
+                                                             buf.getvalue()))
+        return code
+
     if cmd in ("check", "watch"):
         part = args.pop(0) if args and args[0] in ("host", "web", "agent") else "host"
         if part == "web":
@@ -227,7 +237,8 @@ def main(argv):
         part = args.pop(0) if args and args[0] in ("host", "web", "agent") else "host"
         result = store.load(part)
         if not result:
-            print("No %s check yet. Run `aegis check%s` first." % (part, " web <site>" if part == "web" else ""))
+            print("No %s check yet. Run `aegis check%s` first." % (
+                part, {"web": " web <site>", "agent": " agent"}.get(part, "")))
             return 2
         store.save_baseline(part, result)
         print("Saved the %s check from %s as your starting point. `aegis watch%s` now also shows what changed "

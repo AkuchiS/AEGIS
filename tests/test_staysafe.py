@@ -168,8 +168,9 @@ class TestStaySafe(unittest.TestCase):
         with mock.patch.dict(os.environ, {"AEGIS_HOME": odd}):
             line = [l for l in staysafe.schedule_text(["host"]).splitlines() if l.strip().startswith("0 10 1")][0]
         self.assertNotRegex(line, r"(?<!\\)%")  # every % escaped for cron
-        self.assertIn("mkdir -p -m 700", line)
-        self.assertIn("umask 077;", line)  # the log is owner-only too
+        self.assertIn("umask 077;", line)
+        self.assertIn("watch host --log", line)
+        self.assertNotIn(">>", line)  # the shell never opens the log path itself
         self.assertRegex(line, r"&& AEGIS_HOME=.+ \S*python\S* -B -m aegis watch host")  # setting reaches Python
         with mock.patch.dict(os.environ, {"AEGIS_HOME": os.path.join(self.tmp.name, "a\nb")}):
             with self.assertRaises(ValueError):
@@ -189,6 +190,46 @@ class TestStaySafe(unittest.TestCase):
             self.assertLess(t.index("Check the copy opens"), t.index("Erase") if "Erase" in t else t.index("erase and"))
             self.assertIn("do not delete yet", t)
         self.assertIn("macOS Recovery", staysafe.hacked_card("Darwin"))
+
+    def test_link_partway_up_is_refused(self):
+        real = os.path.join(self.tmp.name, "real")
+        os.makedirs(os.path.join(real, "results"), 0o700)
+        alias = os.path.join(self.tmp.name, "alias")
+        os.symlink(real, alias)
+        with mock.patch.dict(os.environ, {"AEGIS_HOME": os.path.join(alias, "results")}):
+            # realpath resolves the link once; swapping it after that must not redirect us
+            with mock.patch("os.path.realpath", return_value=os.path.join(alias, "results")):
+                with self.assertRaises(OSError):
+                    store.save("host", _result("mac"))
+
+    def test_folder_owned_by_someone_else_is_refused(self):
+        with mock.patch("os.getuid", return_value=os.getuid() + 12345):
+            with self.assertRaises(OSError):
+                store.save("host", _result("mac"))
+
+    def test_log_written_by_aegis_owner_only_never_through_link(self):
+        bad = finding("mac.firewall", "host", "Firewall", "medium", "fail", "Off.", "w", ["s"], "v")
+        with mock.patch("aegis.host.check", return_value=_result("mac", bad)):
+            code, out = _run(["watch", "--log"])
+        self.assertEqual((code, out), (0, ""))
+        log = os.path.join(store.home(), "watch.log")
+        self.assertEqual(os.stat(log).st_mode & 0o777, 0o600)
+        with open(log) as fh:
+            self.assertIn("aegis watch", fh.read())
+        os.unlink(log)
+        victim = os.path.join(self.tmp.name, "victim")
+        with open(victim, "w") as fh:
+            fh.write("keep")
+        os.symlink(victim, log)
+        with mock.patch("aegis.host.check", return_value=_result("mac", bad)):
+            with self.assertRaises(OSError):
+                _run(["watch", "--log"])
+        with open(victim) as fh:
+            self.assertEqual(fh.read(), "keep")
+
+    def test_baseline_agent_message(self):
+        code, out = _run(["baseline", "agent"])
+        self.assertIn("aegis check agent", out)
 
     def test_help_lists_new_commands(self):
         code, out = _run(["--help"])

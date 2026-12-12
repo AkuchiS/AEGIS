@@ -37,12 +37,13 @@ def schedule_text(parts=("host",), system=None, site=None):
                         "Only schedule a site you own or have written permission to test.")
             from aegis.web import check as web
             scheme, host, port = web.normalise_target(site)
-            jobs.append("%s watch web %s --i-own-this" % (cmd, shlex.quote("%s://%s" % (scheme, web.authority(host, port)))))
+            jobs.append("%s watch web %s --i-own-this --log" % (
+                cmd, shlex.quote("%s://%s" % (scheme, web.authority(host, port)))))
         else:
-            jobs.append("%s watch %s" % (cmd, p))
+            jobs.append("%s watch %s --log" % (cmd, p))
     log = os.path.join(results, "watch.log")
-    line = _cron_safe("0 10 1 * * umask 077; mkdir -p -m 700 %s && (date; %s) >> %s 2>&1" % (
-        shlex.quote(results), " ; ".join("(%s)" % j for j in jobs), shlex.quote(log)))
+    # AEGIS writes the log itself (inside its checked folder), so the shell never opens a file path.
+    line = _cron_safe("0 10 1 * * umask 077; " + " ; ".join("(%s)" % j for j in jobs))
     out = ["# Re-check automatically once a month", "",
            "AEGIS does not install this for you. It is one line you add yourself, and one line to remove.", "",
            "1. Open your list of scheduled jobs: `crontab -e` (it opens in a text editor).",
