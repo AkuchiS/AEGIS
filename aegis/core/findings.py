@@ -22,6 +22,44 @@ _PENALTY = {
 }
 
 
+# Why each check matters, in plain words. Used when a finding does not give its own reason
+# (mostly "could not check" results), so every result in a plan says why it is worth a look.
+WHY = {
+    "host.unsupported": "AEGIS Host only knows how to read macOS and Linux settings so far.",
+    "ssh.config": "SSH settings decide whether someone on the network can try passwords or log in as the "
+                  "all-powerful root account.",
+    "ssh.state": "If remote login is on, anyone who can reach this machine can try to log in.",
+    "ssh.match": "Match sections can quietly loosen the SSH rules for some users or addresses.",
+    "files.keyperms": "Key and password files that other accounts can read can be copied without you knowing.",
+    "files.unreadable": "Keys hidden in folders AEGIS cannot open would not show up in this report.",
+    "files.partial": "Keys in the parts that were skipped would not show up in this report.",
+    "linux.firewall": "A firewall blocks connections to programs you did not mean to put on the network.",
+    "linux.sysctl": "These kernel settings make common attacks (memory tricks, connection floods) harder.",
+    "linux.autoupdate": "Most break-ins use flaws that already have a fix; automatic updates apply it for you.",
+    "linux.sudo": "Admin commands without a password let any program running as you take over the machine.",
+    "linux.docker": "Anyone who can control Docker can take full control of the machine.",
+    "net.ports": "Every program waiting for connections from other machines is a door someone can knock on.",
+    "net.ports.partial": "Programs AEGIS could not see may be waiting for connections from other machines.",
+    "mac.firewall": "A firewall blocks connections to programs you did not mean to put on the network.",
+    "mac.updates": "Most break-ins use flaws that already have a fix; automatic updates apply it for you.",
+    "mac.autologin": "With automatic login, anyone who turns the Mac on is straight in.",
+    "mac.guest": "A guest account lets anyone with the Mac in hand use it without a password.",
+    "mac.screenlock": "A screen that locks quickly stops someone using the Mac while you are away from it.",
+    "mac.filevault": "Without disk encryption, anyone who takes the Mac can read every file on it.",
+    "mac.sip": "System Integrity Protection stops programs, even with admin rights, changing macOS itself.",
+    "mac.gatekeeper": "Gatekeeper checks that apps come from a known developer before they first open.",
+    "agent.unreadable": "Risky agent settings in a file AEGIS cannot read would not show up in this report.",
+    "agent.keys": "Keys saved in agent settings can be read by every plugin and add-on the agent runs.",
+    "web.page": "The home page is where cookies, forms and outside scripts are checked.",
+    "web.tls": "Encryption (HTTPS) stops people on the same network reading or changing what visitors see.",
+    "web.email": "SPF tells other mail servers which machines may send email as your domain.",
+    "web.dmarc": "DMARC tells other mail servers what to do with email that pretends to come from your domain "
+                 "(let it through, mark it as spam, or reject it).",
+    "web.securitytxt": "People who find a problem on your site need a way to tell you before others find it.",
+    "web.deeper": "Some problems can only be seen with tests that need proof you own the site.",
+}
+
+
 def finding(fid, area, title, severity, status, detail, why="", steps=None,
             verify="", reversible=True):
     """Build one finding. steps: list of plain-language steps (already chosen for this system)."""
@@ -36,7 +74,7 @@ def finding(fid, area, title, severity, status, detail, why="", steps=None,
         "severity": severity,
         "status": status,
         "detail": detail,
-        "why": why,
+        "why": why or WHY.get(fid, ""),
         "steps": list(steps or []),
         "verify": verify,
         "reversible": bool(reversible),

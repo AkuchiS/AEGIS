@@ -230,8 +230,8 @@ def check(home=HOME, cwd=None):
                        "; ".join("%s: %s" % (c["agent"], c["path"].replace(home, "~", 1)) for c in configs)))
     if problems:
         out.append(unknown("agent.unreadable", AREA, "Agent settings files AEGIS could not read", "low",
-                           "%d file(s), e.g. %s" % (len(problems), problems[0].replace(home, "~", 1)),
-                           how_to_check="Open the file and check it is valid; AEGIS skips files it cannot parse."))
+                           "%d file(s): %s" % (len(problems), "; ".join(p.replace(home, "~", 1) for p in problems)),
+                           how_to_check="Open each listed file and check it is valid; AEGIS skips files it cannot parse."))
 
     # 1. keys inside agent settings, and who can read those files
     exposed, private = [], []
@@ -264,7 +264,10 @@ def check(home=HOME, cwd=None):
         out.append(finding("agent.keys", AREA, "Keys saved inside agent settings", "medium",
                            "unknown" if problems else "pass",
                            "No keys found in %d agent settings file(s)." % len(configs) + (
-                               " %d more could not be read." % len(problems) if problems else "")))
+                               " %d more could not be read." % len(problems) if problems else ""),
+                           steps=["Open each file listed under 'Agent settings files AEGIS could not read' and look for "
+                                  "lines holding a key or token."] if problems else [],
+                           verify="`aegis check agent` no longer lists unreadable files." if problems else ""))
 
     # 2. approvals switched off, and very broad always-allow rules
     bypass, broad = [], []

@@ -263,7 +263,9 @@ def docker():
     try:
         st = os.stat(sock)
     except OSError:
-        return [unknown("linux.docker", AREA, "Docker control access", "medium", "the Docker socket could not be inspected.")]
+        return [unknown("linux.docker", AREA, "Docker control access", "medium", "the Docker socket could not be inspected.",
+                        how_to_check="`ls -l /var/run/docker.sock` should show `srw-rw----` owned by root, group docker; "
+                                     "`getent group docker` lists who can control Docker.")]
     if st.st_mode & 0o006:
         return [finding("linux.docker", AREA, "Docker control access", "critical", "fail",
                         "Every user on this machine can control Docker (socket mode %s)." % oct(st.st_mode & 0o777),
@@ -307,7 +309,8 @@ def check(home, deep=False):
                        (" (inside a container)" if in_container() else "")))
     lst = listeners()
     if lst is None:
-        out.append(unknown("net.ports", AREA, "Network ports others can reach", "medium", "/proc/net is not readable"))
+        out.append(unknown("net.ports", AREA, "Network ports others can reach", "medium", "/proc/net is not readable",
+                           how_to_check="`sudo ss -tulpn` lists programs waiting for connections."))
     else:
         out += ports_finding(lst, "linux")
     out.append(firewall())

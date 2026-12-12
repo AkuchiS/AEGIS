@@ -59,8 +59,11 @@ def plan(result):
         out += ["## Not checked", "",
                 "AEGIS could not check these. They are **not** passes.", ""]
         for f in nc:
-            out.append("- **%s** — %s%s" % (f["title"], f["detail"],
-                                            (" How to check: " + f["steps"][0]) if f["steps"] else ""))
+            out.append("- **%s** — %s" % (f["title"], f["detail"].rstrip(".") + "."))
+            if f["why"]:
+                out.append("  - Why it matters: %s" % f["why"])
+            if f["steps"]:
+                out.append("  - How to check: %s" % f["steps"][0])
         out.append("")
     out += ["## Stay safe afterwards", "",
             "- Re-run `aegis check` after fixing, then `aegis watch` monthly: it shows new problems and what you fixed.",

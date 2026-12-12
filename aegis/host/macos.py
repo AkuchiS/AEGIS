@@ -80,12 +80,12 @@ def simple(fid, title, sev, args, good_rx, bad_rx, on_text, off_text, why, steps
     """Pass only on a recognised good answer, fail only on a recognised bad one; anything else is unknown."""
     code, out = run(args)
     if code != 0 or not out.strip():
-        return unknown(fid, AREA, title, sev, (out or "no answer").strip()[:80], how_to_check=verify)
+        return unknown(fid, AREA, title, sev, (out or "no answer").strip()[:80], why=why, how_to_check=verify)
     if re.search(good_rx, out, re.I):
         return finding(fid, AREA, title, sev, "pass", on_text)
     if re.search(bad_rx, out, re.I):
         return finding(fid, AREA, title, sev, "fail", off_text, why=why, steps=steps, verify=verify)
-    return unknown(fid, AREA, title, sev, "unexpected answer: %s" % out.strip()[:80], how_to_check=verify)
+    return unknown(fid, AREA, title, sev, "unexpected answer: %s" % out.strip()[:80], why=why, how_to_check=verify)
 
 
 MISSING = object()  # the setting is not recorded (normal when it was never changed)

@@ -18,7 +18,9 @@ def check(home=None, deep=False):
         mod = None
     if mod is None:
         findings = [finding("host.unsupported", "host", "This system", "info", "unknown",
-                            "%s is not supported yet. Nothing was checked." % system)]
+                            "%s is not supported yet. Nothing was checked." % system,
+                            steps=["On Windows, open Windows Security and check Firewall & network protection, "
+                                   "Virus & threat protection and Device encryption."])]
     else:
         findings = mod.check(home, deep=deep)
     return {
