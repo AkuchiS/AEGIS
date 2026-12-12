@@ -3,6 +3,8 @@
 ## Reporting a problem
 
 Please use GitHub's private vulnerability reporting ("Security" tab → "Report a vulnerability").
+If you do not see that button, open an issue titled "Security contact please" with no details,
+and you will be given a private way to send them.
 Do not post details, real keys, screenshots of your results or your home-folder paths in a public issue.
 
 Include the AEGIS version (`./aegis.sh --version`), your operating system, a minimal way to
@@ -10,7 +12,8 @@ reproduce the problem, and what you expected.
 
 ## In scope
 
-- AEGIS changing anything on a system (it must be read-only), or writing anywhere except `~/.aegis` and a file named with `plan --out`.
+- AEGIS changing anything on a system (it must be read-only), or writing anywhere except its results folder
+  (`~/.aegis` or `AEGIS_HOME`) and a file named with `plan --out` or `hacked --out`. `aegis schedule` only prints.
 - AEGIS using a proxy or contacting any host other than the one named in `check web` (plus the normal DNS server).
 - AEGIS sending data anywhere other than the one website named in `check web` and the normal DNS server.
 - A key value appearing in AEGIS output, results files or logs (only the location and kind may appear).

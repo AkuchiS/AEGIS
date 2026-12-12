@@ -14,6 +14,10 @@
 - `aegis hacked` prints a one-page "if you think you have been hacked" card for macOS or Linux, naming
   keys AEGIS found last time. `--out` saves it.
 - Removed the hint to `aegis watch --help-schedule`, which did not exist.
+- README: supported systems, full removal steps (results folder, schedule line, agent hook), macOS
+  privacy prompts. SECURITY.md: a way to ask for a private contact, and the complete write boundary.
+- New test `tests/test_sends_nothing.py`: every command except `check web` runs with the network blocked,
+  and every program AEGIS starts is on a local-only list.
 ## 0.2.0 — 2026-12-11
 
 - **Agent** part (replaces AEGIS-Guard and AgentProof's autonomy gate):
