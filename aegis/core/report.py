@@ -30,6 +30,9 @@ def summary(result):
     return "\n".join(lines)
 
 
+APPLY_CAN = ("files.keyperms", "files.worldwrite")
+
+
 def plan(result):
     """A Markdown fix plan: most urgent first, steps, and how to confirm each fix."""
     todo = to_fix(result["findings"])
@@ -39,6 +42,9 @@ def plan(result):
                result["when"], result["score"]), ""]
     if result.get("attestation"):
         out += ["Ownership: %s" % result["attestation"], ""]
+    if result.get("part") == "host" and any(f["id"] in APPLY_CAN for f in todo):
+        out += ["AEGIS can make some of these changes for you, with undo: run `aegis apply` to see which "
+                "(it changes nothing until you pick and type yes).", ""]
     if not todo:
         out += ["Nothing to fix. Run `aegis watch` from time to time to catch changes.", ""]
     for i, f in enumerate(todo, 1):

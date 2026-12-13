@@ -137,7 +137,7 @@ class TestSendsNothing(unittest.TestCase):
         real = host.check
         with mock.patch("aegis.host.check", lambda deep=False: real(home=home, deep=deep)):
             for argv in (["check"], ["plan"], ["watch"], ["watch", "--log"], ["baseline"], ["schedule"],
-                         ["hacked"], ["about"], ["--version"]):
+                         ["hacked"], ["apply"], ["undo", "--list"], ["about"], ["--version"]):
                 self._run(argv)
 
     def test_agent_check_gate_and_guard(self):
