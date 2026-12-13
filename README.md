@@ -49,9 +49,9 @@ steps in `aegis plan`.
 |---|---|
 | Read-only unless asked | `check`, `plan` and `watch` only look. Changes need `apply` |
 | Preview first | `apply` alone shows every change and changes nothing. A preview lasts 60 minutes |
-| Your OK for each change | You pick numbers (or `low-risk` / `all`) and type yes at the keyboard. Nothing else is touched. A file that was swapped, edited or re-permissioned since the preview, reached through a link, or has a second name (hard link) is left alone |
+| Your OK for each change | You pick numbers (or `low-risk` / `all`) and type yes at the keyboard. Nothing else is touched. A file that was swapped, edited or re-permissioned since the preview, reached through a link or a folder others can change, or has a second name (hard link) is left alone |
 | Backup first | The old permissions are saved before anything changes. If that save fails, nothing changes |
-| Undo | `aegis undo` puts back exactly what one run changed, and leaves alone anything you changed again since. Every change is saved before and after it is made, so undo works even after a crash. Anything it could not reach stays on the list to try again |
+| Undo | `aegis undo` puts back exactly what one run changed, and leaves alone anything edited, moved or re-permissioned since. Every change is saved before and after it is made, so undo works even after a crash. Anything it could not reach stays on the list to try again |
 | Lock-out guard | Nothing that controls how you get in (SSH, firewall, network) is offered. It can only ever take access away from *other* accounts, never from you |
 | Check it worked | Each change is read back and shown before → after, with the same test `aegis check` uses |
 | Never touch secrets | `apply` and `undo` never open a file to read it. Files with keys written inside them are left to you (`aegis plan`) |
@@ -169,9 +169,11 @@ out of time, the report says so under "not checked".
 - The agent check judges add-on servers by their names and settings. It can't see what a server's token is really allowed to do.
 - The gate reads shell commands as text. A determined attacker can hide a command from any text check; that is why anything it can't read clearly is "ask".
 - Windows is not supported yet (it says so rather than pretending).
-- `aegis apply` cannot stop a program already running as you from changing the same file's permissions at the
-  same instant (such a program could change them anyway). On Linux, a file deleted and re-created in exactly the
-  same place between `apply` and a later `undo` cannot always be told apart from the original.
+- `aegis apply` only works through folders that are yours and closed to other accounts, so only a program
+  already running as you (or root) could move a folder or file in the instant before a change — and such a
+  program could change the permissions itself anyway. A second name (hard link) made in that same instant gets
+  the change too, because it is the same file. On Linux, a file deleted and re-created in exactly the same place
+  between `apply` and a later `undo` cannot always be told apart from the original.
 
 ## Part of the AEGIS family
 

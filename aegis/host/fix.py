@@ -16,10 +16,13 @@ The rules it follows (agreed before it was built):
   never touch secrets      files are never read; only who may open them changes
   plain log                changes.log in the results folder: when, what, why, how to undo
 
-Limits, stated plainly: a program running as you that changes the same file's permissions at the same
-instant can race a change (it could do the same itself anyway); and a file deleted and re-created with
-the same inode between `apply` and a later `undo` cannot always be told apart on Linux.
+Limits, stated plainly: every folder on the way must be yours and closed to others, so only a program
+running as you (or root) could move a folder or the file in the instant between the last check and
+the change — and such a program could change the permissions itself anyway. A second name (hard link)
+made in that same instant gets the change too, because it is the same file. A file deleted and re-made
+with the same inode between `apply` and a later `undo` cannot always be told apart on Linux.
 """
+import errno
 import os
 import secrets
 import shlex
@@ -76,6 +79,23 @@ def _ident(st):
             "birth": getattr(st, "st_birthtime", None)}
 
 
+def _shell_path(path):
+    """The path written so pasting it into a shell names exactly that file, even with odd characters."""
+    if all(c.isprintable() for c in path):
+        return shlex.quote(path)
+    out = []
+    for b in os.fsencode(path):
+        c = chr(b)
+        out.append(c if 32 <= b < 127 and c not in "\\'" else "\\x%02x" % b)
+    return "$'" + "".join(out) + "'"
+
+
+def _closed_dir(fd, what):
+    st = os.fstat(fd)
+    if st.st_uid != os.getuid() or st.st_mode & 0o022:
+        raise OSError(errno.EPERM, "%s is not a folder only you can change" % what)
+
+
 def _rel_parts(path, home):
     """The path's pieces below home, or None if it is not a plain path inside home."""
     if not isinstance(path, str) or not path.startswith(home + os.sep) or os.path.normpath(path) != path:
@@ -97,10 +117,12 @@ def _open_in_home(path, home, is_dir):
     dflags = base | getattr(os, "O_DIRECTORY", 0)
     fd = os.open(home, dflags & ~nofollow)  # home is already its real path
     try:
+        _closed_dir(fd, "your home folder")
         for part in parts[:-1]:
             nfd = os.open(part, dflags, dir_fd=fd)
             os.close(fd)
             fd = nfd
+            _closed_dir(fd, "a folder on the way")
         return os.open(parts[-1], dflags if is_dir else base, dir_fd=fd)
     finally:
         os.close(fd)
@@ -266,7 +288,10 @@ def _matches(st, it, strict):
         return False
     if it.get("birth") is not None and getattr(st, "st_birthtime", None) != it["birth"]:
         return False
-    return not strict or (st.st_ctime_ns == it["ctime"] and st.st_mtime_ns == it["mtime"])
+    if strict:  # before the change: exactly as in the preview
+        return st.st_ctime_ns == it["ctime"] and st.st_mtime_ns == it["mtime"]
+    # before undo: not edited since, and (if known) nothing about it changed since AEGIS's own change
+    return st.st_mtime_ns == it["mtime"] and it.get("after_ctime") in (None, st.st_ctime_ns)
 
 
 def _change(it, home, frm, to, strict, before_change):
@@ -283,7 +308,7 @@ def _change(it, home, frm, to, strict, before_change):
         except OSError as e:
             return "not changed: %s" % (e.strerror or e), None
         if not _matches(st, it, strict):
-            return "not changed: it is not the same file, or it changed since the preview", None
+            return "not changed: it is not the same file, or it was edited or moved since", None
         now = stat.S_IMODE(st.st_mode)
         if now == to:
             return "already so", now
@@ -295,9 +320,12 @@ def _change(it, home, frm, to, strict, before_change):
         except OSError as e:
             return "not changed: %s" % (e.strerror or e), None
         try:
-            after = stat.S_IMODE(os.fstat(fd).st_mode)
+            st2 = os.fstat(fd)
         except OSError:
             return UNSURE, None
+        after = stat.S_IMODE(st2.st_mode)
+        if strict:
+            it["after_ctime"] = st2.st_ctime_ns
         return (DONE if after == to else UNSURE), after
     finally:
         os.close(fd)
@@ -317,8 +345,8 @@ def _trim(runs):
     ones, oldest first, beyond the last 50."""
     keep = list(runs)
     while len(keep) > _KEEP_RUNS:
-        for i, r in enumerate(keep):
-            if not _open_items(r):
+        for i, r in enumerate(keep[:-1]):  # never the run being made now
+            if not _open_items(r) and not _unlogged(r):
                 del keep[i]
                 break
         else:
@@ -326,22 +354,43 @@ def _trim(runs):
     return keep
 
 
-def _log_line(run, it, what):
+def _unlogged(run):
+    return [(i, w) for i in run.get("items", []) for w, done in
+            (("apply", i.get("result") in _UNDOABLE and not i.get("logged")),
+             ("undo", i.get("undo_result") in (DONE, UNSURE) and not i.get("undo_logged"))) if done]
+
+
+def _catch_up(runs, out):
+    """Write log entries a crash kept from being written; the record on disk is the source of truth."""
+    for run in runs["runs"]:
+        for it, what in _unlogged(run):
+            if _note(run, it, what, out, late=True):
+                it["undo_logged" if what == "undo" else "logged"] = True
+
+
+def _log_line(run, it, what, late=False):
     frm, to = (it["new"], it["old"]) if what == "undo" else (it["old"], it["new"])
     p = safe_text(it["path"])
+    sp = _shell_path(it["path"])
     return "%s  %s  %s  %s → %s\n    why: %s\n    undo: %s\n" % (
         time.strftime("%Y-%m-%d %H:%M"), "put back" if what == "undo" else "changed", p,
         show_mode(frm, it["is_dir"]), show_mode(to, it["is_dir"]),
-        "undo of run %s" % run["id"] if what == "undo" else it["why"],
-        "chmod %o %s" % (frm, shlex.quote(p)) if what == "undo" else
-        "aegis undo %s   (or: chmod %o %s)" % (run["id"], frm, shlex.quote(p)))
+        ("undo of run %s" % run["id"] if what == "undo" else it["why"]) +
+        (" (written late: AEGIS stopped before logging it; %s)" % (
+            "it may not have been changed" if it.get("result") == TRYING else "the change was recorded")
+         if late else ""),
+        "chmod %o %s" % (frm, sp) if what == "undo" else
+        "aegis undo %s   (or: chmod %o %s)" % (run["id"], frm, sp))
 
 
-def _note(run, it, what, out):
+def _note(run, it, what, out, late=False):
     try:
-        store.append_log(("== run %s (%s)\n" % (run["id"], what)) + _log_line(run, it, what), name="changes.log")
+        store.append_log(("== run %s (%s)\n" % (run["id"], what)) + _log_line(run, it, what, late),
+                         name="changes.log")
+        return True
     except (OSError, ValueError) as e:
         out("Warning: could not add to the change log (%s). The record in apply-runs.json has it." % e)
+        return False
 
 
 def apply(items, home, out):
@@ -358,6 +407,7 @@ def apply(items, home, out):
     try:
         with store.apply_lock():
             runs = _load_runs()
+            _catch_up(runs, out)
             run = {"id": time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2),
                    "when": time.strftime("%Y-%m-%d %H:%M"), "home": home, "status": "in progress", "undone": None,
                    "items": [dict(it, result=NOT_YET) for it in items]}
@@ -383,8 +433,8 @@ def apply(items, home, out):
                     out("Stopped: the record of the last change could not be saved (%s). `aegis undo` still "
                         "knows about it." % e)
                     break
-                if it["result"] in (DONE, UNSURE):
-                    _note(run, it, "apply", out)
+                if it["result"] in (DONE, UNSURE) and _note(run, it, "apply", out):
+                    it["logged"] = True
             run["status"] = "done"
             try:
                 store.save_doc(_RUNS, runs)
@@ -459,8 +509,11 @@ def undo_preview_text(run):
             run["id"], (" (undone %s)" % run["undone"]) if run.get("undone") else "")
     out = ["Run %s (%s) changed these. Undo puts back what each one was before:" % (run["id"], run["when"]), ""]
     for it in todo:
-        out.append("  %s  %s → %s" % (_short(it["path"], home), show_mode(it["new"], it["is_dir"]),
-                                      show_mode(it["old"], it["is_dir"])))
+        out.append("  %s  %s → %s%s" % (_short(it["path"], home), show_mode(it["new"], it["is_dir"]),
+                                        show_mode(it["old"], it["is_dir"]),
+                                        "   (AEGIS stopped part-way here, so this one may not have been "
+                                        "changed; undo only puts it back if it is as AEGIS would have left it)"
+                                        if it.get("result") == TRYING else ""))
     return "\n".join(out)
 
 
@@ -473,6 +526,7 @@ def undo(run_id, out):
             if run is None:
                 out("No run %s in the record. Nothing was changed." % safe_text(run_id))
                 return 2
+            _catch_up(runs, out)
             home = run["home"]
             todo = _open_items(run)
             if not todo:
@@ -483,8 +537,10 @@ def undo(run_id, out):
                     it["undo_result"] = "refused: not a change this engine makes"
                     continue
                 res, now = _change(it, home, it["new"], it["old"], False, lambda: None)
-                if res in (DONE, UNSURE):
+                if res == DONE:
                     it["undone"], it["undo_result"] = True, res
+                elif res == UNSURE:  # may or may not be back: stays open, and is reported as not done
+                    it["undo_result"] = res
                 elif res == "already so":
                     it["undone"], it["undo_result"] = True, "as it was already"
                 elif now is not None:  # it is there, but changed again since: the person's choice, left alone
@@ -499,8 +555,12 @@ def undo(run_id, out):
                     store.save_doc(_RUNS, runs)
                 except OSError as e:
                     out("Warning: the record could not be updated (%s)." % e)
-                if it["undo_result"] in (DONE, UNSURE):
-                    _note(run, it, "undo", out)
+                if it["undo_result"] in (DONE, UNSURE) and _note(run, it, "undo", out):
+                    it["undo_logged"] = True
+                    try:
+                        store.save_doc(_RUNS, runs)
+                    except OSError:
+                        pass
             if not _open_items(run):
                 run["undone"] = time.strftime("%Y-%m-%d %H:%M")
                 try:
@@ -515,9 +575,9 @@ def undo(run_id, out):
         r = it.get("undo_result", "")
         if not it.get("undone"):
             left += 1
-        good = r in (DONE, UNSURE, "as it was already")
+        good = r in (DONE, "as it was already")
         out("  %s %s  %s" % ("✓" if good else "–", _short(it["path"], home),
-                             "put back to %s" % show_mode(it["old"], it["is_dir"]) if r in (DONE, UNSURE) else r))
+                             "put back to %s" % show_mode(it["old"], it["is_dir"]) if r == DONE else r))
     if left:
         out("\n%d item(s) could not be put back yet. Run `aegis undo %s` again to retry." % (left, run["id"]))
         return 1

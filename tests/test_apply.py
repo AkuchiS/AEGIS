@@ -185,7 +185,7 @@ class TestApply(_Home):
         code, out = self._run(["undo"], typed="yes")
         self.assertEqual(mode(self.key), 0o400)
         self.assertEqual(mode(self.script), 0o666)
-        self.assertIn("changed since", out)
+        self.assertIn("left alone", out)
 
     def test_undo_after_a_crash_mid_run(self):
         self._run(["apply"])
@@ -399,6 +399,57 @@ class TestApplyEdges(_Home):
             store.append_log("x", name="changes.log")
         with open(victim) as fh:
             self.assertEqual(fh.read(), "keep\n")
+
+    def test_folder_others_can_change_is_refused(self):
+        self._run(["apply"])
+        os.chmod(os.path.join(self.home, "proj"), 0o777)
+        self._run(["apply", self._n(self.env_file)], typed="yes")
+        self.assertEqual(mode(self.env_file), 0o644)
+        os.chmod(os.path.join(self.home, "proj"), 0o755)
+
+    def test_undo_leaves_an_edited_file_alone(self):
+        self._run(["apply"])
+        self._run(["apply", self._n(self.env_file)], typed="yes")
+        time.sleep(0.01)
+        with open(self.env_file, "a") as fh:
+            fh.write("NEW=1\n")
+        code, out = self._run(["undo"], typed="yes")
+        self.assertEqual(mode(self.env_file), 0o600)
+        self.assertIn("left alone", out)
+
+    def test_unsure_undo_stays_open(self):
+        self._run(["apply"])
+        self._run(["apply", self._n(self.key)], typed="yes")
+        with mock.patch.object(fix, "_change", return_value=(fix.UNSURE, None)):
+            code, out = self._run(["undo"], typed="yes")
+        self.assertEqual(code, 1)
+        self.assertNotIn("✓", out)
+        self.assertTrue(fix._open_items(fix._load_runs()["runs"][-1]))
+
+    def test_missing_log_lines_are_written_next_time(self):
+        self._run(["apply"])
+        with mock.patch.object(fix, "_note", return_value=False):
+            self._run(["apply", self._n(self.key)], typed="yes")
+        self._run(["undo", "--list"])
+        self._run(["apply"])
+        self._run(["apply", self._n(self.script)], typed="yes")
+        with open(os.path.join(self.tmp.name, "store", "changes.log")) as fh:
+            log = fh.read()
+        self.assertIn(self.key, log)
+        self.assertIn("written late", log)
+
+    def test_new_run_is_kept_even_when_fifty_are_open(self):
+        self._run(["apply"])
+        runs = {"runs": [{"id": "old%d" % i, "when": "w", "home": self.home,
+                          "items": [{"result": fix.DONE, "logged": True}]} for i in range(50)]}
+        store.save_doc("apply-runs.json", runs)
+        self._run(["apply", self._n(self.key)], typed="yes")
+        last = fix._load_runs()["runs"][-1]
+        self.assertEqual(last["items"][0]["path"], self.key)
+
+    def test_log_undo_command_names_the_exact_file(self):
+        self.assertEqual(fix._shell_path("/h/a b"), "'/h/a b'")
+        self.assertEqual(fix._shell_path("/h/a\nb'c"), "$'/h/a\\x0ab\\x27c'")
 
     def test_odd_file_names_cannot_forge_lines(self):
         self.assertEqual(fix.safe_text("a\nb\x1b[2J"), "a\\x0ab\\x1b[2J")
