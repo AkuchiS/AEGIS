@@ -12,8 +12,13 @@ reproduce the problem, and what you expected.
 
 ## In scope
 
-- AEGIS changing anything on a system (it must be read-only), or writing anywhere except its results folder
-  (`~/.aegis` or `AEGIS_HOME`) and a file named with `plan --out` or `hacked --out`. `aegis schedule` only prints.
+- AEGIS changing anything on a system, or writing anywhere except its results folder (`~/.aegis` or
+  `AEGIS_HOME`) and a file named with `plan --out` or `hacked --out`. `aegis schedule` only prints.
+  The one exception: `aegis apply` / `aegis undo`, after the person picks items and types yes, may change the
+  permissions of files they own in their home folder. In scope: it changing anything else, changing anything
+  without that typed yes, adding access, changing the owner's own access, reading file contents to make a
+  change, following a link or acting on a file swapped since the preview, changing without saving the backup
+  record first, or undo not putting back exactly what it changed.
 - AEGIS using a proxy or contacting any host other than the one named in `check web` / `watch web` (plus the
   normal DNS server). The only known exception is outside AEGIS's own code: the SSH check runs your SSH server
   program to read its settings, and that program may look up machine names written in those settings.

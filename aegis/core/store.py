@@ -97,14 +97,62 @@ def _open_folder(create):
         raise
 
 
-def append_log(text):
-    """Add text to watch.log in the results folder (owner-only, never through a link)."""
+_LOGS = ("watch.log", "changes.log")
+_DOCS = ("apply-plan.json", "apply-runs.json")
+
+
+def append_log(text, name="watch.log"):
+    """Add text to a log in the results folder (owner-only, never through a link). Written and flushed
+    to disk before returning, so a log line is never lost to a crash just after."""
+    if name not in _LOGS:
+        raise ValueError("unknown log %r" % name)
     dfd = _open_folder(create=True)
     try:
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open("watch.log", flags, 0o600, dir_fd=dfd)
+        fd = os.open(name, flags, 0o600, dir_fd=dfd)
         with os.fdopen(fd, "a") as fh:
             fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+    finally:
+        os.close(dfd)
+
+
+def save_doc(name, doc):
+    """Save one of AEGIS's own working files (the apply preview, the record of changes made) atomically
+    and flushed to disk. Raises OSError if it could not be saved: callers that change anything must stop."""
+    if name not in _DOCS:
+        raise ValueError("unknown file %r" % name)
+    dfd = _open_folder(create=True)
+    try:
+        lock = _locked(dfd)
+        try:
+            _write(dfd, name, doc)
+            if hasattr(os, "fsync"):
+                try:
+                    os.fsync(dfd)  # make the rename itself survive a power cut
+                except OSError:
+                    pass
+        finally:
+            os.close(lock)
+    finally:
+        os.close(dfd)
+    return os.path.join(home(), name)
+
+
+def load_doc(name):
+    if name not in _DOCS:
+        raise ValueError("unknown file %r" % name)
+    try:
+        dfd = _open_folder(create=False)
+    except OSError:
+        return None
+    try:
+        fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=dfd)
+        with os.fdopen(fd) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
     finally:
         os.close(dfd)
 
@@ -134,6 +182,29 @@ def _locked(dfd):
     fd = os.open(".lock", os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=dfd)
     fcntl.flock(fd, fcntl.LOCK_EX)
     return fd
+
+
+class apply_lock(object):
+    """Only one `aegis apply` or `aegis undo` at a time, so two runs never fight over the same files
+    or the record of changes."""
+    def __enter__(self):
+        import fcntl
+        dfd = _open_folder(create=True)
+        try:
+            self.fd = os.open(".apply.lock", os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600,
+                              dir_fd=dfd)
+        finally:
+            os.close(dfd)
+        try:
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(self.fd)
+            raise OSError("another `aegis apply` or `aegis undo` is running; try again when it has finished")
+        return self
+
+    def __exit__(self, *exc):
+        os.close(self.fd)
+        return False
 
 
 def save(kind, result):

@@ -1,6 +1,18 @@
 # Changelog
 
 
+## 0.4.0 — 14 Dec 2026
+
+- New: `aegis apply` — fixes AEGIS can make for you, with undo. So far only file permissions: it takes other
+  accounts' access away from key files, `.env` files, files with keys in them, `~/.ssh`, and files anyone can
+  edit, inside your home folder and only for files you own. It follows the nine agreed rules: read-only unless
+  asked, preview first, your OK for each change (typed yes at the keyboard), backup first (no backup, no change),
+  undo, lock-out guard (no SSH, firewall or network changes), check it worked, never read file contents, and a
+  plain `changes.log`.
+- New: `aegis undo` puts back one run; `aegis undo --list` shows every run.
+- `aegis plan` says when some of its fixes can be made with `aegis apply`.
+- README, SECURITY.md, `aegis about` and `--help` describe the one kind of change AEGIS may now make.
+
 ## 0.3.0 — 13 Dec 2026
 
 - Every result that needs action now says why it matters, how to fix it step by step, and how to

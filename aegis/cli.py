@@ -9,6 +9,9 @@
   aegis baseline [host|web|agent]  keep the last check as your starting point; watch compares with it too
   aegis schedule [host|agent|web <site>]  how to re-check automatically each month (installs nothing)
   aegis hacked                     what to do, in order, if you think you have been hacked (add --out to save)
+  aegis apply                      preview the fixes AEGIS can make for you (changes nothing)
+  aegis apply 1 3 | low-risk | all make the chosen fixes after you type yes (file permissions only)
+  aegis undo [run] | --list        put back what one `aegis apply` run changed
   aegis gate "<command>"           would AEGIS let an agent run this? (deny / ask / allow)
   aegis gate --hook                the same, as a Claude Code PreToolUse hook (reads the event on stdin)
   aegis guard [file|-]             screen text for instructions aimed at an AI agent, and for keys
@@ -18,8 +21,10 @@
 
 Add --json to `check` for machine-readable output.
 Exit codes: gate 0 allow, 1 ask, 2 deny; guard 0 allow, 1 flag, 2 quarantine (or keys found).
-AEGIS changes none of your settings or files. It writes only its own results folder (see
-`aegis about`) and a file you name with --out. Nothing is sent anywhere, except by the website
+AEGIS changes none of your settings or files, except when you run `aegis apply` or `aegis undo`, pick
+the changes and type yes. Those only take other accounts' access away from files you own in your home
+folder (or put it back), and never read what is inside them. Otherwise AEGIS writes only its own
+results folder (see `aegis about`) and a file you name with --out. Nothing is sent anywhere, except by the website
 checks (check web, watch web), which contact only the one site you name (and your usual DNS server).
 The SSH check asks your own SSH server program for its settings; if those name other machines,
 your computer may look the names up, as it does whenever SSH starts.
@@ -43,13 +48,21 @@ What it reads
   one encrypted connection to read the certificate, and the domain's public email (DNS) records.
 
 What it never does
-  Change your settings or your files. Send your data anywhere: only `check web` / `watch web` go on the
+  Change your settings or your files, unless you run `aegis apply` and type yes (see below). Send your data anywhere: only `check web` / `watch web` go on the
   network, to the one site you name. (The SSH check asks your own SSH server program for its settings;
   if those name other machines, your computer may look the names up, as it does when SSH starts.) Log in to websites, submit forms, guess hidden paths or send attack
   payloads. Check a website you haven't confirmed is yours. Install a schedule or a hook by itself.
 
 What it writes
   Its own results folder (below), and a file only if you name one with `plan --out` or `hacked --out`.
+
+What it changes, only when you ask
+  `aegis apply` shows a numbered list of fixes and changes nothing. `aegis apply <numbers>` then asks you
+  to type yes. The only fixes it makes so far: take other accounts' access away from key files, .env
+  files, files with keys in them, your SSH folder, and files anyone can edit — only files you own inside
+  your home folder. It saves the old permissions first (no backup, no change), never reads what is
+  inside a file to make a change, and never changes system settings such as SSH, firewall or network. `aegis undo` puts one run
+  back. Every change is written to changes.log in the results folder, with how to undo it by hand.
 
 Permissions
   Runs as you. A few Linux items (firewall rules, sudo rules) need `sudo` to be read;
@@ -60,7 +73,8 @@ Where it keeps results
   show changes.
 
 Remove it
-  Delete the AEGIS folder you downloaded and the results folder above. If you added them: the AEGIS line
+  Delete the AEGIS folder you downloaded and the results folder above (if you used `aegis apply`, first
+  read its changes.log: it lists each change and how to undo it by hand). If you added them: the AEGIS line
   in `crontab -e`, the AEGIS hook in your Claude Code settings, and any files you saved with --out.
   That's everything.
 
@@ -175,6 +189,71 @@ def _guard(args, as_json):
     return 1 if r["action"] == "flag" else 0
 
 
+def _typed_yes(question):
+    """Consent: a person at the keyboard types yes. Never from a pipe, a script or a flag."""
+    if not sys.stdin.isatty():
+        print("Nothing was changed. AEGIS only makes changes when you are at the keyboard to type yes.")
+        return False
+    try:
+        ans = input(question)
+    except EOFError:
+        ans = ""
+    if ans.strip().lower() != "yes":
+        print("Nothing was changed.")
+        return False
+    return True
+
+
+def _apply(args):
+    import os
+    from aegis.host import fix
+    if not fix.supported():
+        print("Applying fixes is not supported on this system yet. Nothing was changed. `aegis plan` has the steps.")
+        return 2
+    home = os.path.expanduser("~")
+    deep = _flag(args, "--deep")
+    try:
+        if not args:
+            plan, skipped, partial = fix.preview(home, deep=deep)
+            print(fix.preview_text(plan, skipped, partial))
+            return 0
+        items, problem = fix.pick(store.load_doc("apply-plan.json"), args, home)
+    except (OSError, fix.NotSupported) as e:
+        print("Nothing was changed: %s" % e)
+        return 2
+    if problem:
+        print(problem)
+        return 2
+    print("AEGIS will make these %d change(s), and nothing else:\n" % len(items))
+    for it in items:
+        print("  %2d  %s → %s  %s" % (it["n"], fix.show_mode(it["old"], it["is_dir"]),
+                                     fix.show_mode(it["new"], it["is_dir"]), it["path"]))
+    print("\nThe old permissions are saved first, so `aegis undo` can put them back. File contents are not read.")
+    if not _typed_yes("Type yes to make these changes: "):
+        return 1
+    return fix.apply(items, home, print)
+
+
+def _undo(args):
+    from aegis.host import fix
+    if not fix.supported():
+        print("Undo is not supported on this system. Nothing was changed.")
+        return 2
+    if _flag(args, "--list"):
+        print(fix.list_runs())
+        return 0
+    run, problem = fix.find_run(args[0] if args else None)
+    if problem:
+        print(problem)
+        return 2 if args else 0
+    print(fix.undo_preview_text(run))
+    if run.get("undone"):
+        return 0
+    if not _typed_yes("\nType yes to put these back: "):
+        return 1
+    return fix.undo(run["id"], print)
+
+
 def main(argv):
     args = list(argv)
     if not args or args[0] in ("-h", "--help", "help"):
@@ -283,6 +362,11 @@ def main(argv):
         else:
             print(text)
         return 0
+
+    if cmd == "apply":
+        return _apply(args)
+    if cmd == "undo":
+        return _undo(args)
 
     if cmd == "plan":
         part = args.pop(0) if args and args[0] in ("host", "web", "agent") else "host"

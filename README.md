@@ -14,6 +14,7 @@ talks only to the one site you name (details under "What it needs and what it ne
 ./aegis.sh baseline              # keep today's check as your starting point
 ./aegis.sh schedule              # how to re-check by itself each month (you add one line)
 ./aegis.sh hacked                # one-page card: what to do, in order, if you were hacked
+./aegis.sh apply                 # preview fixes AEGIS can make for you, with undo (changes nothing)
 ./aegis.sh check web example.com # passive check of ONE website you own
 ./aegis.sh check agent           # check the AI agent setups on this computer
 ./aegis.sh gate "rm -rf ~/old"   # would AEGIS let an AI agent run this?
@@ -28,7 +29,36 @@ talks only to the one site you name (details under "What it needs and what it ne
 | **2. Plan** | `aegis plan` writes a fix list in order of urgency (*Fix today / this week / this month*), with why it matters, the steps for your system, and a "check it worked" command |
 | **3. Stay safe** | `aegis watch` shows new problems, what you fixed, and checks that could not run this time. It compares with last time and with your starting point (`aegis baseline`). `aegis schedule` shows the one line that makes it run monthly; AEGIS installs nothing itself. `aegis hacked` is a one-page card for a bad day |
 
-AEGIS never changes your system. A guided "apply this fix for me, with undo" mode is planned. It will always show the change first, ask before each one, back up first, and offer undo.
+AEGIS changes nothing unless you ask. `aegis apply` can make some fixes for you, with undo — see below.
+
+## Let AEGIS fix it, with undo
+
+So far it only fixes **who can open your files**. It takes other accounts' access away from key files, `.env`
+files, files with keys in them, your `~/.ssh` folder, and files anyone can edit. It only touches files you own
+inside your home folder. It never changes system settings (SSH, firewall, network, updates): those stay as
+steps in `aegis plan`.
+
+```
+./aegis.sh apply            # numbered preview: each file, before → after, and why. Changes nothing
+./aegis.sh apply 1 3        # make fixes 1 and 3 (or: apply low-risk, apply all). You type yes first
+./aegis.sh undo             # put back what the last run changed (you type yes first)
+./aegis.sh undo --list      # every run, and whether it was undone
+```
+
+| Rule | What it does |
+|---|---|
+| Read-only unless asked | `check`, `plan` and `watch` only look. Changes need `apply` |
+| Preview first | `apply` alone shows every change and changes nothing. A preview lasts 60 minutes |
+| Your OK for each change | You pick numbers (or `low-risk` / `all`) and type yes at the keyboard. Nothing else is touched. A file that changed or was swapped since the preview is left alone |
+| Backup first | The old permissions are saved before anything changes. If that save fails, nothing changes |
+| Undo | `aegis undo` puts back exactly what one run changed, and leaves alone anything you changed again since |
+| Lock-out guard | Nothing that controls how you get in (SSH, firewall, network) is offered. It can only ever take access away from *other* accounts, never from you |
+| Check it worked | Each change is read back and shown before → after, with the same test `aegis check` uses |
+| Never touch secrets | Making a change never reads what is inside a file |
+| Plain log | `changes.log` in the results folder: when, what, why, and the exact command to undo it by hand |
+
+"check first" items: a program running as another account (for example a web server) may need that file.
+If something stops working, `aegis undo` puts it back.
 
 ## What it checks today
 
@@ -104,7 +134,8 @@ cd AEGIS
 **Remove:**
 
 1. Delete the `AEGIS` folder you downloaded.
-2. Delete `~/.aegis` (your results; or the folder you set in `AEGIS_HOME`).
+2. Delete `~/.aegis` (your results; or the folder you set in `AEGIS_HOME`). If you used `aegis apply`, keep any
+   change you want; to put one back, run `aegis undo` first, or use the command in `~/.aegis/changes.log`.
 3. Only if you set them up: delete the AEGIS line from `crontab -e` (from `aegis schedule`), and the AEGIS
    hook from your Claude Code settings (from `aegis gate --hook`).
 4. Only if you made them: delete any plan or card files you saved with `plan --out` or `hacked --out`.
@@ -114,7 +145,8 @@ That is everything. AEGIS puts nothing anywhere else.
 ## What it needs and what it never does
 
 - **Runs as you.** It never asks for your password. A few Linux items (firewall rules, sudo rules) can only be read with `sudo`; without it they show as **??**, not OK.
-- **Reads, never writes.** The only exceptions: its own results in `~/.aegis`, and a file you name with `plan --out` or `hacked --out`.
+- **Reads, never writes.** The only exceptions: its own results in `~/.aegis`, a file you name with `plan --out` or
+  `hacked --out`, and the file permissions you choose to change with `aegis apply` / `aegis undo` after typing yes.
 - **Never sends your data anywhere.** Only `check web` and `watch web` go on the network, and only to the one
   site you name (plus your normal DNS server). Every other command makes no network connection of its own.
   One honest edge: the SSH check asks your own SSH server program for its settings, and if those settings name
@@ -149,7 +181,7 @@ AEGIS is one umbrella. More parts are planned inside it:
 | **Agent** (AI agents: setup check, action gate, text guard) | ✓ here — replaces AEGIS-Guard and AgentProof's gate |
 | **Homelab** (Proxmox, containers, Docker) | planned, with ProxSweep for safe updates |
 | **Accounts** (2-step sign-in, recovery, connected apps checklist) | planned |
-| Guided fixes with consent, backup and undo | planned |
+| Guided fixes with consent, backup and undo | ✓ file permissions (`aegis apply`); more kinds planned |
 
 ## Tests
 
