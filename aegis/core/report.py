@@ -30,7 +30,7 @@ def summary(result):
     return "\n".join(lines)
 
 
-APPLY_CAN = ("files.keyperms", "files.keys.open", "files.keys.git", "files.worldwrite")
+APPLY_CAN = ("files.keyperms", "files.worldwrite")
 
 
 def plan(result):

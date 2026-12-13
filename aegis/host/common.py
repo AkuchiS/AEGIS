@@ -273,8 +273,9 @@ def others_can_read(path, home):
     return other_ok or group_ok
 
 
-def scan_home(home, max_files=40000, max_seconds=25, max_depth=6, max_bytes=512_000):
-    """One pass over the home folder. Reads text files to look for key shapes; never keeps values."""
+def scan_home(home, max_files=40000, max_seconds=25, max_depth=6, max_bytes=512_000, read_text=True):
+    """One pass over the home folder. Reads text files to look for key shapes; never keeps values.
+    read_text=False looks only at names and permissions and opens no file (used by `aegis apply`)."""
     res = {"env_files": [], "key_hits": [], "world_writable": [], "files": 0, "partial": "", "unreadable": 0}
     try:
         root_dev = os.stat(home).st_dev
@@ -314,6 +315,11 @@ def scan_home(home, max_files=40000, max_seconds=25, max_depth=6, max_bytes=512_
                 res["world_writable"].append(e.path)
             env = _is_env_name(e.name)
             ext = os.path.splitext(e.name)[1].lower()
+            if not read_text:
+                if env:
+                    res["files"] += 1
+                    res["env_files"].append((e.path, st.st_mode & 0o777))
+                continue
             if not env and ext not in TEXT_EXT:
                 continue
             if st.st_size > max_bytes:

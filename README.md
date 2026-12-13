@@ -34,7 +34,7 @@ AEGIS changes nothing unless you ask. `aegis apply` can make some fixes for you,
 ## Let AEGIS fix it, with undo
 
 So far it only fixes **who can open your files**. It takes other accounts' access away from key files, `.env`
-files, files with keys in them, your `~/.ssh` folder, and files anyone can edit. It only touches files you own
+files, your `~/.ssh` folder, and files anyone can edit. It finds them by name and permissions only. It only touches files you own
 inside your home folder. It never changes system settings (SSH, firewall, network, updates): those stay as
 steps in `aegis plan`.
 
@@ -49,12 +49,12 @@ steps in `aegis plan`.
 |---|---|
 | Read-only unless asked | `check`, `plan` and `watch` only look. Changes need `apply` |
 | Preview first | `apply` alone shows every change and changes nothing. A preview lasts 60 minutes |
-| Your OK for each change | You pick numbers (or `low-risk` / `all`) and type yes at the keyboard. Nothing else is touched. A file that changed or was swapped since the preview is left alone |
+| Your OK for each change | You pick numbers (or `low-risk` / `all`) and type yes at the keyboard. Nothing else is touched. A file that was swapped, edited or re-permissioned since the preview, reached through a link, or has a second name (hard link) is left alone |
 | Backup first | The old permissions are saved before anything changes. If that save fails, nothing changes |
-| Undo | `aegis undo` puts back exactly what one run changed, and leaves alone anything you changed again since |
+| Undo | `aegis undo` puts back exactly what one run changed, and leaves alone anything you changed again since. Every change is saved before and after it is made, so undo works even after a crash. Anything it could not reach stays on the list to try again |
 | Lock-out guard | Nothing that controls how you get in (SSH, firewall, network) is offered. It can only ever take access away from *other* accounts, never from you |
 | Check it worked | Each change is read back and shown before → after, with the same test `aegis check` uses |
-| Never touch secrets | Making a change never reads what is inside a file |
+| Never touch secrets | `apply` and `undo` never open a file to read it. Files with keys written inside them are left to you (`aegis plan`) |
 | Plain log | `changes.log` in the results folder: when, what, why, and the exact command to undo it by hand |
 
 "check first" items: a program running as another account (for example a web server) may need that file.
@@ -169,6 +169,9 @@ out of time, the report says so under "not checked".
 - The agent check judges add-on servers by their names and settings. It can't see what a server's token is really allowed to do.
 - The gate reads shell commands as text. A determined attacker can hide a command from any text check; that is why anything it can't read clearly is "ask".
 - Windows is not supported yet (it says so rather than pretending).
+- `aegis apply` cannot stop a program already running as you from changing the same file's permissions at the
+  same instant (such a program could change them anyway). On Linux, a file deleted and re-created in exactly the
+  same place between `apply` and a later `undo` cannot always be told apart from the original.
 
 ## Part of the AEGIS family
 

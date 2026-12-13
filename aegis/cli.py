@@ -59,9 +59,9 @@ What it writes
 What it changes, only when you ask
   `aegis apply` shows a numbered list of fixes and changes nothing. `aegis apply <numbers>` then asks you
   to type yes. The only fixes it makes so far: take other accounts' access away from key files, .env
-  files, files with keys in them, your SSH folder, and files anyone can edit — only files you own inside
-  your home folder. It saves the old permissions first (no backup, no change), never reads what is
-  inside a file to make a change, and never changes system settings such as SSH, firewall or network. `aegis undo` puts one run
+  files, your SSH folder, and files anyone can edit — only files you own inside your home folder, found
+  by name and permissions. It saves the old permissions first (no backup, no change), never opens a
+  file to read it, and never changes system settings such as SSH, firewall or network. `aegis undo` puts one run
   back. Every change is written to changes.log in the results folder, with how to undo it by hand.
 
 Permissions
@@ -227,8 +227,8 @@ def _apply(args):
     print("AEGIS will make these %d change(s), and nothing else:\n" % len(items))
     for it in items:
         print("  %2d  %s → %s  %s" % (it["n"], fix.show_mode(it["old"], it["is_dir"]),
-                                     fix.show_mode(it["new"], it["is_dir"]), it["path"]))
-    print("\nThe old permissions are saved first, so `aegis undo` can put them back. File contents are not read.")
+                                     fix.show_mode(it["new"], it["is_dir"]), fix.safe_text(it["path"])))
+    print("\nThe old permissions are saved first, so `aegis undo` can put them back. No file is read.")
     if not _typed_yes("Type yes to make these changes: "):
         return 1
     return fix.apply(items, home, print)
@@ -247,7 +247,7 @@ def _undo(args):
         print(problem)
         return 2 if args else 0
     print(fix.undo_preview_text(run))
-    if run.get("undone"):
+    if not fix._open_items(run):
         return 0
     if not _typed_yes("\nType yes to put these back: "):
         return 1

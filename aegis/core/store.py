@@ -63,6 +63,7 @@ def _open_folder(create):
                 if not (final and create):
                     raise
                 os.mkdir(part, 0o700, dir_fd=fd)
+                os.fsync(fd)  # the new folder's name survives a power cut
                 st = os.stat(part, dir_fd=fd, follow_symlinks=False)
             if stat.S_ISLNK(st.st_mode):
                 if final:
@@ -98,6 +99,16 @@ def _open_folder(create):
 
 
 _LOGS = ("watch.log", "changes.log")
+
+
+def _own_private_file(fd, name):
+    """The opened file must be an ordinary file of yours with no other names (a hard link would let a
+    write land in some other file). Make it owner-only."""
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+        raise OSError("refusing to use %s in the results folder: not an ordinary file of yours with one name" % name)
+    if st.st_mode & 0o077:
+        os.fchmod(fd, 0o600)
 _DOCS = ("apply-plan.json", "apply-runs.json")
 
 
@@ -110,6 +121,11 @@ def append_log(text, name="watch.log"):
     try:
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(name, flags, 0o600, dir_fd=dfd)
+        try:
+            _own_private_file(fd, name)
+        except BaseException:
+            os.close(fd)
+            raise
         with os.fdopen(fd, "a") as fh:
             fh.write(text)
             fh.flush()
@@ -128,11 +144,7 @@ def save_doc(name, doc):
         lock = _locked(dfd)
         try:
             _write(dfd, name, doc)
-            if hasattr(os, "fsync"):
-                try:
-                    os.fsync(dfd)  # make the rename itself survive a power cut
-                except OSError:
-                    pass
+            os.fsync(dfd)  # the rename itself must survive a power cut; if it cannot be made durable, stop
         finally:
             os.close(lock)
     finally:
@@ -148,8 +160,10 @@ def load_doc(name):
     except OSError:
         return None
     try:
-        fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=dfd)
+        fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=dfd)
         with os.fdopen(fd) as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return None
             return json.load(fh)
     except (OSError, ValueError):
         return None

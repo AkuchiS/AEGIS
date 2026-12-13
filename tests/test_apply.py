@@ -20,8 +20,7 @@ def mode(p):
     return stat.S_IMODE(os.lstat(p).st_mode)
 
 
-@unittest.skipUnless(SUPPORTED, "apply needs a Unix-like system")
-class TestApply(unittest.TestCase):
+class _Home(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = os.path.realpath(os.path.join(self.tmp.name, "home"))
@@ -63,6 +62,10 @@ class TestApply(unittest.TestCase):
         plan = store.load_doc("apply-plan.json")
         return str(next(i["n"] for i in plan["items"] if i["path"] == path))
 
+
+
+@unittest.skipUnless(SUPPORTED, "apply needs a Unix-like system")
+class TestApply(_Home):
     # read-only unless asked / preview first
     def test_preview_lists_and_changes_nothing(self):
         before = self._modes()
@@ -186,15 +189,15 @@ class TestApply(unittest.TestCase):
 
     def test_undo_after_a_crash_mid_run(self):
         self._run(["apply"])
-        real_set = fix._set
+        real = fix._change
         calls = []
 
-        def crash_after_first(it, a, b):
+        def crash_after_first(*a):
             if calls:
                 raise KeyboardInterrupt
             calls.append(1)
-            return real_set(it, a, b)
-        with mock.patch.object(fix, "_set", side_effect=crash_after_first):
+            return real(*a)
+        with mock.patch.object(fix, "_change", side_effect=crash_after_first):
             with self.assertRaises(KeyboardInterrupt):
                 self._run(["apply", "all"], typed="yes")
         code, out = self._run(["undo"], typed="yes")
@@ -220,6 +223,7 @@ class TestApply(unittest.TestCase):
         self.assertEqual(mode(outside), 0o644)
         self.assertEqual(mode(self.env_file), 0o644)
         self.assertIn("0 of 2 changed", out)
+        self.assertEqual(code, 2)
 
     def test_links_and_folders_outside_home_are_not_offered(self):
         outside = os.path.join(self.tmp.name, "creds")
@@ -302,6 +306,102 @@ class TestApply(unittest.TestCase):
         self._run(["check"])
         code, out = self._run(["plan"])
         self.assertIn("aegis apply", out)
+
+
+@unittest.skipUnless(SUPPORTED, "apply needs a Unix-like system")
+class TestApplyEdges(_Home):
+    """Problems found in review: links part-way, hard links, crashes, retries, the log file itself."""
+
+    def test_folder_swapped_for_a_link_after_preview(self):
+        self._run(["apply"])
+        away = os.path.join(self.tmp.name, "away")
+        os.rename(os.path.join(self.home, "proj"), away)
+        os.symlink(away, os.path.join(self.home, "proj"))
+        code, out = self._run(["apply", self._n(self.env_file)], typed="yes")
+        self.assertEqual(mode(os.path.join(away, ".env")), 0o644)
+        self.assertIn("could not open it safely", out)
+
+    def test_hard_linked_file_is_not_offered_or_changed(self):
+        other = os.path.join(self.tmp.name, "other-name")
+        os.link(self.env_file, other)
+        plan, skipped, _ = fix.preview(self.home)
+        self.assertNotIn(self.env_file, [i["path"] for i in plan["items"]])
+        self.assertIn("hard link", dict(skipped)[self.env_file])
+        os.remove(other)
+        plan, _, _ = fix.preview(self.home)
+        os.link(self.env_file, other)  # linked after the preview
+        it = next(i for i in plan["items"] if i["path"] == self.env_file)
+        fix.apply([it], self.home, lambda *a: None)
+        self.assertEqual(mode(other), 0o644)
+
+    def test_preview_never_opens_a_file(self):
+        real_open = os.open
+
+        def only_folders(path, flags, *a, **k):
+            if not flags & getattr(os, "O_DIRECTORY", 0) and "store" not in str(path) and \
+                    not str(path).startswith("."):
+                raise AssertionError("opened %s" % path)
+            return real_open(path, flags, *a, **k)
+        with mock.patch("builtins.open", side_effect=AssertionError("open()")), \
+                mock.patch("os.open", side_effect=only_folders):
+            items, _, _ = fix.candidates(self.home)
+        self.assertTrue(items)
+
+    def test_crash_does_not_let_undo_open_what_aegis_never_closed(self):
+        self._run(["apply"])
+        os.chmod(self.key, 0o600)  # someone else tightened it after the preview
+        real = fix._change
+        calls = []
+
+        def crash_on_second(*a):
+            calls.append(1)
+            if len(calls) == 3:
+                raise KeyboardInterrupt
+            return real(*a)
+        with mock.patch.object(fix, "_change", side_effect=crash_on_second):
+            with self.assertRaises(KeyboardInterrupt):
+                self._run(["apply", "all"], typed="yes")
+        self._run(["undo"], typed="yes")
+        self.assertEqual(mode(self.key), 0o600)
+
+    def test_undo_retries_what_it_could_not_reach(self):
+        self._run(["apply"])
+        self._run(["apply", self._n(self.key)], typed="yes")
+        with mock.patch.object(fix, "_open_in_home", side_effect=OSError(13, "Permission denied")):
+            code, out = self._run(["undo"], typed="yes")
+        self.assertEqual(code, 1)
+        self.assertIn("again to retry", out)
+        self.assertEqual(mode(self.key), 0o600)
+        code, out = self._run(["undo"], typed="yes")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(mode(self.key), 0o644)
+
+    def test_runs_with_changes_in_place_are_never_dropped(self):
+        self._run(["apply"])
+        self._run(["apply", self._n(self.key)], typed="yes")
+        first = fix._load_runs()["runs"][0]["id"]
+        runs = fix._load_runs()
+        runs["runs"] += [{"id": "x%d" % i, "when": "w", "home": self.home, "items": []} for i in range(60)]
+        store.save_doc("apply-runs.json", runs)
+        self._run(["apply"])
+        self._run(["apply", self._n(self.script)], typed="yes")
+        ids = [r["id"] for r in fix._load_runs()["runs"]]
+        self.assertIn(first, ids)
+        self.assertLessEqual(len(ids), 51)
+
+    def test_hard_linked_change_log_is_refused(self):
+        os.makedirs(os.path.join(self.tmp.name, "store"), mode=0o700, exist_ok=True)
+        victim = os.path.join(self.tmp.name, "victim.txt")
+        with open(victim, "w") as fh:
+            fh.write("keep\n")
+        os.link(victim, os.path.join(self.tmp.name, "store", "changes.log"))
+        with self.assertRaises(OSError):
+            store.append_log("x", name="changes.log")
+        with open(victim) as fh:
+            self.assertEqual(fh.read(), "keep\n")
+
+    def test_odd_file_names_cannot_forge_lines(self):
+        self.assertEqual(fix.safe_text("a\nb\x1b[2J"), "a\\x0ab\\x1b[2J")
 
 
 class TestApplyUnsupported(unittest.TestCase):
