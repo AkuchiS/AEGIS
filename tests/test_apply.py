@@ -510,6 +510,32 @@ class TestApplyEdges(_Home):
         self._run(["undo"], typed="yes")
         self.assertEqual(mode(self.key), 0o600)
 
+    def test_look_only_failure_keeps_an_interrupted_undo_open(self):
+        self._run(["apply"])
+        self._run(["apply", self._n(self.key)], typed="yes")
+        real = fix._change
+
+        def crash_after_change(it, home, frm, to, strict, before):
+            real(it, home, frm, to, strict, before)
+            raise KeyboardInterrupt
+        with mock.patch.object(fix, "_change", side_effect=crash_after_change):
+            with self.assertRaises(KeyboardInterrupt):
+                self._run(["undo"], typed="yes")
+        calls = []
+
+        def second_call_fails(*a):
+            calls.append(1)
+            if len(calls) == 2:
+                return "not changed: AEGIS could not open it safely (busy)", None
+            return real(*a)
+        with mock.patch.object(fix, "_change", side_effect=second_call_fails):
+            code, _ = self._run(["undo"], typed="yes")
+        self.assertEqual(code, 1)
+        code, out = self._run(["undo"], typed="yes")
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(self.tmp.name, "store", "changes.log")) as fh:
+            self.assertIn("put back", fh.read())
+
     def test_log_undo_command_names_the_exact_file(self):
         self.assertEqual(fix._shell_path("/h/a b"), "'/h/a b'")
         self.assertEqual(fix._shell_path("/h/a\nb'c"), "$'/h/a\\x0ab\\x27c'")

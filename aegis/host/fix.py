@@ -563,9 +563,14 @@ def undo(run_id, out):
                     continue
                 if it.get("undo_trying") and res.startswith("not changed: it is not the same file"):
                     # An earlier undo stopped part-way. Look only (no change): is it already back as it was?
-                    seen, _ = _change(dict(it, after_ctime=None), home, it["old"], it["old"], False, lambda: None)
+                    seen, seen_now = _change(dict(it, after_ctime=None), home, it["old"], it["old"], False,
+                                             lambda: None)
                     if seen == "already so":
                         res = DONE  # put back last time; logged below
+                    elif seen_now is None and not seen.startswith("not changed: it is not the same file"):
+                        it["undo_result"] = seen  # could not look: stays open to try again
+                        _save_quietly(runs, out)
+                        continue
                 if res == DONE:
                     it["undone"], it["undo_result"] = True, res
                 elif res == UNSURE:  # may or may not be back: stays open, and is reported as not done
