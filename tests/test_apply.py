@@ -486,11 +486,29 @@ class TestApplyEdges(_Home):
             with self.assertRaises(KeyboardInterrupt):
                 self._run(["undo"], typed="yes")
         self.assertEqual(mode(self.key), 0o644)
+        with mock.patch.object(fix, "_open_in_home", side_effect=OSError(13, "Permission denied")):
+            code, out = self._run(["undo"], typed="yes")  # a retry that cannot reach it keeps the marker
+        self.assertEqual(code, 1)
         code, out = self._run(["undo"], typed="yes")
         self.assertEqual(code, 0, out)
         with open(os.path.join(self.tmp.name, "store", "changes.log")) as fh:
             self.assertIn("put back", fh.read())
         self.assertFalse(fix._open_items(fix._load_runs()["runs"][-1]))
+
+    def test_interrupted_undo_retry_does_not_open_up_after_other_changes(self):
+        self._run(["apply"])
+        self._run(["apply", self._n(self.key)], typed="yes")
+
+        def crash_after_mark(it, home, frm, to, strict, before):
+            before()
+            raise KeyboardInterrupt
+        with mock.patch.object(fix, "_change", side_effect=crash_after_mark):
+            with self.assertRaises(KeyboardInterrupt):
+                self._run(["undo"], typed="yes")
+        os.chmod(self.key, 0o400)
+        os.chmod(self.key, 0o600)  # something else touched it meanwhile
+        self._run(["undo"], typed="yes")
+        self.assertEqual(mode(self.key), 0o600)
 
     def test_log_undo_command_names_the_exact_file(self):
         self.assertEqual(fix._shell_path("/h/a b"), "'/h/a b'")

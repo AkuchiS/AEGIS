@@ -553,19 +553,19 @@ def undo(run_id, out):
                                          % (it["old"], _shell_path(it["path"])))
                     _save_quietly(runs, out)
                     continue
-                if it.get("undo_result") == TRYING:  # a crash during an earlier undo: was it put back?
-                    res, now = _change(dict(it, after_ctime=None), home, it["new"], it["old"], False, lambda: None)
-                    if res == "already so":
-                        res = DONE  # it was put back last time; the log entry is written below
-                else:
-                    def mark(it=it):
-                        it["undo_result"] = TRYING
-                        store.save_doc(_RUNS, runs)  # if this fails, the change below is not made
-                    try:
-                        res, now = _change(it, home, it["new"], it["old"], False, mark)
-                    except OSError as e:
-                        it["undo_result"] = "not put back: could not save the record first (%s)" % e
-                        continue
+                def mark(it=it):
+                    it["undo_trying"] = True  # kept apart from results, so a failed retry never loses it
+                    store.save_doc(_RUNS, runs)  # if this fails, the change below is not made
+                try:
+                    res, now = _change(it, home, it["new"], it["old"], False, mark)
+                except OSError as e:
+                    it["undo_result"] = "not put back: could not save the record first (%s)" % e
+                    continue
+                if it.get("undo_trying") and res.startswith("not changed: it is not the same file"):
+                    # An earlier undo stopped part-way. Look only (no change): is it already back as it was?
+                    seen, _ = _change(dict(it, after_ctime=None), home, it["old"], it["old"], False, lambda: None)
+                    if seen == "already so":
+                        res = DONE  # put back last time; logged below
                 if res == DONE:
                     it["undone"], it["undo_result"] = True, res
                 elif res == UNSURE:  # may or may not be back: stays open, and is reported as not done
