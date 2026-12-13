@@ -368,6 +368,13 @@ def _catch_up(runs, out):
                 it["undo_logged" if what == "undo" else "logged"] = True
 
 
+def _save_quietly(runs, out):
+    try:
+        store.save_doc(_RUNS, runs)
+    except OSError as e:
+        out("Warning: the record could not be updated (%s)." % e)
+
+
 def _log_line(run, it, what, late=False):
     frm, to = (it["new"], it["old"]) if what == "undo" else (it["old"], it["new"])
     p = safe_text(it["path"])
@@ -532,11 +539,33 @@ def undo(run_id, out):
             if not todo:
                 out("Run %s has nothing left to put back. Nothing was changed." % run_id)
                 return 0
-            for it in todo:
+            # files before the folders they are in, so a folder put back to "open" never blocks its files
+            for it in sorted(todo, key=lambda i: -i["path"].count(os.sep)):
                 if not safe_change(it.get("old"), it.get("new")) or _rel_parts(it.get("path"), home) is None:
                     it["undo_result"] = "refused: not a change this engine makes"
                     continue
-                res, now = _change(it, home, it["new"], it["old"], False, lambda: None)
+                if it.get("after_ctime") is None:
+                    # AEGIS stopped part-way, or could not read the file back: it cannot tell whether this file
+                    # is as AEGIS left it, so it does not open it up again by itself.
+                    it["undone"] = True
+                    it["undo_result"] = ("not put back automatically: AEGIS cannot tell whether it changed this "
+                                         "file. If you want the old permissions back: chmod %o %s"
+                                         % (it["old"], _shell_path(it["path"])))
+                    _save_quietly(runs, out)
+                    continue
+                if it.get("undo_result") == TRYING:  # a crash during an earlier undo: was it put back?
+                    res, now = _change(dict(it, after_ctime=None), home, it["new"], it["old"], False, lambda: None)
+                    if res == "already so":
+                        res = DONE  # it was put back last time; the log entry is written below
+                else:
+                    def mark(it=it):
+                        it["undo_result"] = TRYING
+                        store.save_doc(_RUNS, runs)  # if this fails, the change below is not made
+                    try:
+                        res, now = _change(it, home, it["new"], it["old"], False, mark)
+                    except OSError as e:
+                        it["undo_result"] = "not put back: could not save the record first (%s)" % e
+                        continue
                 if res == DONE:
                     it["undone"], it["undo_result"] = True, res
                 elif res == UNSURE:  # may or may not be back: stays open, and is reported as not done

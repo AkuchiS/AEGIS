@@ -447,6 +447,51 @@ class TestApplyEdges(_Home):
         last = fix._load_runs()["runs"][-1]
         self.assertEqual(last["items"][0]["path"], self.key)
 
+    def test_undo_puts_files_back_before_their_folder(self):
+        os.chmod(os.path.join(self.home, ".ssh"), 0o777)
+        self._run(["apply"])
+        self._run(["apply", "low-risk"], typed="yes")
+        code, out = self._run(["undo"], typed="yes")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(mode(os.path.join(self.home, ".ssh")), 0o777)
+        self.assertEqual(mode(self.key), 0o644)
+        os.chmod(os.path.join(self.home, ".ssh"), 0o755)
+
+    def test_unsure_apply_is_not_opened_up_by_undo(self):
+        self._run(["apply"])
+        real = fix._change
+
+        def crash_after_mark(it, home, frm, to, strict, before):
+            before()
+            raise KeyboardInterrupt
+        with mock.patch.object(fix, "_change", side_effect=crash_after_mark):
+            with self.assertRaises(KeyboardInterrupt):
+                self._run(["apply", self._n(self.key)], typed="yes")
+        os.chmod(self.key, 0o600)  # something else tightened it meanwhile
+        code, out = self._run(["undo"], typed="yes")
+        self.assertEqual(mode(self.key), 0o600)
+        self.assertIn("cannot tell", out)
+        self.assertIn("chmod 644", out)
+        del real
+
+    def test_crash_during_undo_is_finished_and_logged_next_time(self):
+        self._run(["apply"])
+        self._run(["apply", self._n(self.key)], typed="yes")
+        real = fix._change
+
+        def crash_after_change(it, home, frm, to, strict, before):
+            r = real(it, home, frm, to, strict, before)
+            raise KeyboardInterrupt
+        with mock.patch.object(fix, "_change", side_effect=crash_after_change):
+            with self.assertRaises(KeyboardInterrupt):
+                self._run(["undo"], typed="yes")
+        self.assertEqual(mode(self.key), 0o644)
+        code, out = self._run(["undo"], typed="yes")
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(self.tmp.name, "store", "changes.log")) as fh:
+            self.assertIn("put back", fh.read())
+        self.assertFalse(fix._open_items(fix._load_runs()["runs"][-1]))
+
     def test_log_undo_command_names_the_exact_file(self):
         self.assertEqual(fix._shell_path("/h/a b"), "'/h/a b'")
         self.assertEqual(fix._shell_path("/h/a\nb'c"), "$'/h/a\\x0ab\\x27c'")

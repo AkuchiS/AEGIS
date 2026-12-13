@@ -51,7 +51,7 @@ steps in `aegis plan`.
 | Preview first | `apply` alone shows every change and changes nothing. A preview lasts 60 minutes |
 | Your OK for each change | You pick numbers (or `low-risk` / `all`) and type yes at the keyboard. Nothing else is touched. A file that was swapped, edited or re-permissioned since the preview, reached through a link or a folder others can change, or has a second name (hard link) is left alone |
 | Backup first | The old permissions are saved before anything changes. If that save fails, nothing changes |
-| Undo | `aegis undo` puts back exactly what one run changed, and leaves alone anything edited, moved or re-permissioned since. Every change is saved before and after it is made, so undo works even after a crash. Anything it could not reach stays on the list to try again |
+| Undo | `aegis undo` puts back exactly what one run changed, and leaves alone anything edited, moved or re-permissioned since. Every change is saved before and after it is made, so undo works even after a crash. Anything it could not reach stays on the list to try again. If AEGIS stopped part-way and cannot tell whether it changed a file, undo leaves that file as it is and prints the exact command to put it back by hand |
 | Lock-out guard | Nothing that controls how you get in (SSH, firewall, network) is offered. It can only ever take access away from *other* accounts, never from you |
 | Check it worked | Each change is read back and shown before → after, with the same test `aegis check` uses |
 | Never touch secrets | `apply` and `undo` never open a file to read it. Files with keys written inside them are left to you (`aegis plan`) |
