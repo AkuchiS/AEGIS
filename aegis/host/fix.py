@@ -368,6 +368,17 @@ def _catch_up(runs, out):
                 it["undo_logged" if what == "undo" else "logged"] = True
 
 
+def _gone(path):
+    """True only if the file is confirmed missing (not merely unreachable, e.g. a folder AEGIS cannot open)."""
+    try:
+        os.lstat(path)
+        return False
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
 def _save_quietly(runs, out):
     try:
         store.save_doc(_RUNS, runs)
@@ -579,7 +590,7 @@ def undo(run_id, out):
                     it["undone"], it["undo_result"] = True, "as it was already"
                 elif now is not None:  # it is there, but changed again since: the person's choice, left alone
                     it["undone"], it["undo_result"] = True, "left alone: %s" % res.split(": ", 1)[-1]
-                elif not os.path.lexists(it["path"]):
+                elif _gone(it["path"]):
                     it["undone"], it["undo_result"] = True, "left alone: it is gone"
                 elif "not the same file" in res:
                     it["undone"], it["undo_result"] = True, "left alone: it is not the same file any more"

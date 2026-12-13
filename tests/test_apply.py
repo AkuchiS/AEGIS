@@ -536,6 +536,22 @@ class TestApplyEdges(_Home):
         with open(os.path.join(self.tmp.name, "store", "changes.log")) as fh:
             self.assertIn("put back", fh.read())
 
+    def test_unreachable_is_not_mistaken_for_gone(self):
+        self._run(["apply"])
+        self._run(["apply", self._n(self.env_file)], typed="yes")
+        proj = os.path.join(self.home, "proj")
+        os.chmod(proj, 0o000)
+        try:
+            code, out = self._run(["undo"], typed="yes")
+        finally:
+            os.chmod(proj, 0o755)
+        if os.getuid() != 0:
+            self.assertEqual(code, 1, out)
+            self.assertNotIn("gone", out)
+            code, out = self._run(["undo"], typed="yes")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(mode(self.env_file), 0o644)
+
     def test_log_undo_command_names_the_exact_file(self):
         self.assertEqual(fix._shell_path("/h/a b"), "'/h/a b'")
         self.assertEqual(fix._shell_path("/h/a\nb'c"), "$'/h/a\\x0ab\\x27c'")
